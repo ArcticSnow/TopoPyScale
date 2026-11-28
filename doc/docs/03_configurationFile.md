@@ -76,7 +76,7 @@ climate:
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
     plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
     download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
-    realtime: False                   # (optional) CDS only. Set project.end to the last full day available and clean outputs/downscaled/
+    realtime: False                   # (optional) CDS only. Set project.end to the last full day available: each run downscales the new days
     data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
     gdex_root:                        # (optional) gdex only: path or URL of GDEX d633000. Default /gdex/data/d633000 on NCAR systems, else OSDF over HTTPS
     cds_download_format: unarchived   # (optional) unarchived or zip, both are read
@@ -201,7 +201,7 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | data_repository   | cds                | no       | cds, gdex       | where ERA5 is fetched from: `cds` (Copernicus Climate Data Store, default) or `gdex` (NCAR GDEX, best on NCAR systems). Both give the same store. See [Dataset Sources](04_datasetSources.md#from-ncar-gdex) |
 | gdex_root         | /gdex/data/d633000 | no       | path or URL     | `gdex` only: root of GDEX dataset d633000. Default `/gdex/data/d633000` if it exists (NCAR systems), else `https://osdf-director.osg-htc.org/ncar/gdex/d633000` |
 | cds_download_format | unarchived       | no       | unarchived, zip | download format delivered by the CDS. Default unarchived. Zip files (the CDS sends one for surface fields whatever this setting) are read as well |
-| realtime          | False              | no       | True, False     | `cds` only: set `project.end` to the last full day available and empty `outputs/downscaled/`, for daily updates with the latest month (ERA5T). Each run fetches the current month again |
+| realtime          | False              | no       | True, False     | `cds` only: set `project.end` to the last full day available, for daily updates with the latest month (ERA5T). Each run fetches the current month again, then downscales the new days and the days ERA5T revised (see [Downscaling over time](02_quickstart.md#downscaling-over-time)) |
 | output_format     | netcdf             | no       | netcdf, grib    | file format of `get_era5_snowmapper()` only |
 | zarr_store        | ERA5.zarr          | no       | string          | name of the ERA5 zarr store in the climate folder, written by `mp.get_era5()`. Default ERA5.zarr |
 

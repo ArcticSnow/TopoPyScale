@@ -23,6 +23,7 @@ S. Filhol, J. Fiddes and contributors
 
 **Global Variables**
 ---------------
+- **WRITTEN**
 - **GRID**
 - **STREAMS**
 - **STEP_HOURS**
@@ -37,7 +38,7 @@ S. Filhol, J. Fiddes and contributors
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L85"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L88"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `accumulated_names`
 
@@ -50,7 +51,7 @@ CDS variable names of accumulated fields.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L90"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L93"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `window_hours`
 
@@ -63,7 +64,7 @@ Hours of the windows of acc_hours hours ending at each stamp, (stamp, hour).
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L113"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L116"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `time_axis`
 
@@ -76,7 +77,7 @@ Time steps from the first hour of start to the last time step of end.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L119"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L122"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `snap_area`
 
@@ -89,7 +90,7 @@ Box [N, W, S, E] on the nodes of the ERA5 grid inside it: the nodes the CDS and 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L132"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L135"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `grid_of`
 
@@ -102,7 +103,7 @@ Latitudes (descending) and longitudes (ascending) of the nodes of a box from sna
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L144"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L147"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `month_tasks`
 
@@ -115,7 +116,7 @@ One task per stream and calendar month (or part of it within the period), the re
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L152"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L155"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `day_tasks`
 
@@ -128,7 +129,7 @@ One task per stream and day.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L157"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L160"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `standardize`
 
@@ -141,7 +142,7 @@ Harmonize an ERA5 netCDF file: CDS names (valid_time, pressure_level), ERA5 comp
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L191"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L194"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `open_raw`
 
@@ -154,7 +155,7 @@ Read downloaded files into memory, standardized: netCDF files, or zip files of n
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L220"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L223"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `retry`
 
@@ -167,7 +168,20 @@ Call fun(); on failure call it again after wait, 2 wait, 4 wait... seconds, unle
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L530"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L570"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `written_stamps`
+
+```python
+written_stamps(store, times)
+```
+
+When each of the time steps times was last written to a climate store (time.time_ns() of the write), as an array of uint64. Zero for time steps of a store written before the stamps existed, or built from netCDF files (fetch_era5.netcdf_to_zarr): their changes are not seen. A downscaled time step whose stamp differs from the one it was computed from is computed again. 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L589"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `store_gaps`
 
@@ -180,7 +194,7 @@ What a store lacks to cover the period [start, end]: a list of messages, empty i
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L647"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L706"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `import_legacy`
 
@@ -193,7 +207,7 @@ Write the tasks found in earlier netCDF files to the store. Returns the tasks st
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L672"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L731"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `run`
 
@@ -218,7 +232,7 @@ Raises RuntimeError listing the tasks that failed, after all the others are writ
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L96"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L99"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `Task`
 One download: a stream over whole days. The stream is 'plev', 'surf' or 'zsurf' (the static surface geopotential, fetched once). 
@@ -240,7 +254,7 @@ __init__(key: str, stream: str, days: tuple) → None
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L106"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L109"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Task.times`
 
@@ -255,7 +269,7 @@ times(step)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L240"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L243"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `Era5Store`
 ERA5 zarr store written by time slices (see the module docstring). 
@@ -271,7 +285,7 @@ ERA5 zarr store written by time slices (see the module docstring).
  - <b>`max_chunk_mb`</b> (float):  target size of a pressure-level chunk, used to choose the spatial chunk size 
  - <b>`compressor`</b> (obj):  zarr codec. Default: BloscCodec(cname='lz4', clevel=5, shuffle='bitshuffle') 
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L254"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L257"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.__init__`
 
@@ -296,7 +310,7 @@ __init__(path, request, times, time_chunk=720, max_chunk_mb=16, compressor=None)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L280"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L283"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.aggregate`
 
@@ -308,7 +322,7 @@ Hourly surface data of a task to its time stamps: instantaneous fields at the st
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L371"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L374"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.check`
 
@@ -320,7 +334,7 @@ Check a standardized dataset against the task and the store; returned as float32
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L319"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L322"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.missing`
 
@@ -332,7 +346,7 @@ Tasks with time steps not yet written (and the surface geopotential task if it i
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L270"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L273"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.task_times`
 
@@ -344,7 +358,7 @@ Time steps the downloaded data of a task hold: its time stamps, or for surface f
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L489"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L493"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Era5Store.write`
 
@@ -357,12 +371,12 @@ Check ds (a standardized dataset of the task) and write it to its time slice, th
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L557"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L616"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `LegacyFiles`
 netCDF files of the earlier layout, read instead of downloading again: climate/yearly/PLEV_*.nc and SURF_*.nc, the same in the climate folder, and climate/daily/dPLEV_*.nc and dSURF_*.nc. 
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L565"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L624"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `LegacyFiles.__init__`
 
@@ -379,7 +393,7 @@ __init__(folder)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L570"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L629"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `LegacyFiles.index`
 
@@ -391,7 +405,7 @@ index(stream)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L585"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/era5_store.py#L644"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `LegacyFiles.read`
 

@@ -33,6 +33,7 @@ from TopoPyScale import topo_utils as tu
 from TopoPyScale import surface_effect as se
 from TopoPyScale import solar_geom as sg
 from TopoPyScale.toposcale_core import PRECIP_LAPSE_MAX_FACTOR
+from TopoPyScale.provenance import ranges as _runs
 import logging
 
 logger = logging.getLogger(__name__)
@@ -123,6 +124,10 @@ class ClimateDownscaler:
         target_EPSG (int): EPSG code of x, y
         start_date, end_date (str): period to downscale (end_date included)
         tstep (str): '1h', '3h' or '6h'
+        times (DatetimeIndex): time steps to downscale, instead of start_date and end_date: a part of an existing
+            store (see time_offset)
+        time_offset (int): position of the first time step in the output store, which already exists and covers the
+            time steps (see extend_store). 0 for a store created by setup_output_store()
         varout (list): variables to store, default varout_default
         interp_method (str): 'idw' or 'linear'
         lw_terrain_flag (bool): add the longwave emitted by the surrounding terrain
@@ -187,7 +192,9 @@ class ClimateDownscaler:
                  lw_terrain_temperature='air',
                  diffuse_model='isotropic',
                  terrain_albedo=0.,
-                 wind=None):
+                 wind=None,
+                 times=None,
+                 time_offset=0):
 
         store_name = store_name or 'down.zarr'
         if not str(store_name).endswith('.zarr'):
@@ -217,8 +224,12 @@ class ClimateDownscaler:
         self.tstep_h = tstep_dict.get(tstep)
         if self.tstep_h is None:
             raise ValueError(f'tstep {tstep} not supported, use 1h, 3h or 6h')
-        self.tvec = pd.date_range(start_date, pd.to_datetime(end_date) + pd.to_timedelta('1D'), freq=tstep,
-                                  inclusive='left')
+        if times is not None:
+            self.tvec = pd.DatetimeIndex(times)
+        else:
+            self.tvec = pd.date_range(start_date, pd.to_datetime(end_date) + pd.to_timedelta('1D'), freq=tstep,
+                                      inclusive='left')
+        self.time_offset = int(time_offset)
         era_times = pd.DatetimeIndex(self.ERA.time.values)
         self.era_time_index = self._time_index(era_times, 'ERA5 store')
         self.acc_sum, self.acc_hours = accumulation(era_times, self.ERA.attrs, self.tstep_h)
@@ -315,8 +326,8 @@ class ClimateDownscaler:
         if (isinstance(albedo, xr.DataArray) or albedo > 0) and 'SW_terrain' not in self.varout:
             self.varout.append('SW_terrain')
         self.point_block = int(point_block)
+        # also the chunk size along time of the store, not bounded by the period: a store extended later fills it
         self.time_block = int(time_block) if time_block else int(round(365 * 24 / self.tstep_h))
-        self.time_block = min(self.time_block, self.tvec.size)
         self.output_path = Path(output_path)
         self.store = self.output_path / store_name
 
@@ -325,8 +336,10 @@ class ClimateDownscaler:
         npts = len(self.df)
         self.point_block = min(self.point_block, npts)
         self.point_blocks = [(s, min(s + self.point_block, npts)) for s in range(0, npts, self.point_block)]
-        self.time_blocks = [(s, min(s + self.time_block, self.tvec.size))
-                            for s in range(0, self.tvec.size, self.time_block)]
+        # blocks of time steps ending on the chunks of the store (positions time_offset + t)
+        tb, off, nt = self.time_block, self.time_offset, self.tvec.size
+        edges = sorted({0, nt} | {k * tb - off for k in range(off // tb + 1, (off + nt - 1) // tb + 1)})
+        self.time_blocks = [(a, b) for a, b in zip(edges[:-1], edges[1:]) if b > a]
 
     def _field(self, value, name):
         """A scalar option, or a DataArray (point_name, time) aligned on the points and time steps."""
@@ -520,31 +533,78 @@ class ClimateDownscaler:
                                    self.precip_lapse_rate_max_factor, surface, acc_hours=self.acc_hours,
                                    radiation=self._radiation(p0, p1, t0, t1), wind=self._wind(p0, p1))
         group = zarr.open_group(str(self.store), mode='r+')
+        s0, s1 = self.time_offset + t0, self.time_offset + t1
         for v in self.varout:
-            group[v][p0:p1, t0:t1] = out[v].T.astype('float32')
+            group[v][p0:p1, s0:s1] = out[v].T.astype('float32')
         return (p1 - p0) * (t1 - t0)
 
-    def downscale(self, n_core=1):
+    def downscale(self, n_core=1, steps=None, create=True, on_block=None):
         """
-        Downscale all points and write them to the output store.
+        Downscale the points and write them to the output store.
 
         Args:
             n_core (int): number of threads processing point blocks in parallel. Blocks write disjoint shards.
+            steps (array): boolean, the time steps of tvec to downscale. Default: all
+            create (bool): create the output store first (setup_output_store). False to write into an existing
+                store, at positions time_offset + t
+            on_block (callable): called as on_block(t0, t1) once time steps t0:t1 of tvec are written for all points
 
         Returns:
             dataset: the output store opened with xarray
         """
         start = time.time()
-        self.setup_output_store()
-        logger.info(f'---> Downscaling {len(self.df)} points x {self.tvec.size} time steps '
-              f'({len(self.point_blocks)} point blocks x {len(self.time_blocks)} time blocks)')
+        if create:
+            self.setup_output_store()
+        steps = np.ones(self.tvec.size, dtype=bool) if steps is None else np.asarray(steps, dtype=bool)
+        runs = [(a + t0, b + t0) for t0, t1 in self.time_blocks for a, b in _runs(steps[t0:t1])]
+        logger.info(f'---> Downscaling {len(self.df)} points x {int(steps.sum())} time steps '
+              f'({len(self.point_blocks)} point blocks x {len(runs)} time blocks)')
         full_box = self._box(0, len(self.df))
         with zarr.config.set({'array.write_empty_chunks': True}), \
                 ThreadPoolExecutor(max_workers=max(1, int(n_core or 1))) as pool:
-            for t0, t1 in self.time_blocks:
+            for t0, t1 in runs:
                 era = self._read_era(t0, t1, full_box) if self._box_mb(full_box, t1 - t0) <= self.max_box_mb \
                     else None
                 list(pool.map(lambda pb: self.process_block(pb[0], pb[1], t0, t1, era), self.point_blocks))
+                if on_block is not None:
+                    on_block(t0, t1)
         elapsed = time.time() - start
         logger.info(f'---> Downscaling finished in {elapsed:.1f} s ({elapsed / len(self.df):.3f} s per point)')
         return tu.open_downscaled_store(self.store)
+
+
+def store_layout(store):
+    """
+    Shard sizes (points, time steps) of a store of downscaled points: blocks that write into it must use them, so
+    that each thread writes its own shards.
+    """
+    group = zarr.open_group(str(store), mode='r', use_consolidated=False)
+    for name, arr in group.arrays():
+        if arr.ndim == 2:
+            shards = arr.shards or arr.chunks
+            return int(shards[0]), int(shards[1])
+    raise ValueError(f'{store} holds no downscaled variable')
+
+
+def extend_store(store, times):
+    """
+    Extend a store of downscaled points to the time steps times (after its last one): its variables get empty
+    values for them, its attributes are kept.
+    """
+    times = pd.DatetimeIndex(times)
+    with xr.open_zarr(str(store)) as ds:
+        last = pd.Timestamp(ds.time.values[-1])
+        new = times[times > last]
+        if new.size == 0:
+            return 0
+        block = {v: (ds[v].dims, da.zeros(tuple(new.size if d == 'time' else ds.sizes[d] for d in ds[v].dims),
+                                           dtype=ds[v].dtype))
+                 for v in ds.data_vars if 'time' in ds[v].dims}
+        attrs = dict(ds.attrs)
+        var_attrs = {v: dict(ds[v].attrs) for v in block}
+    ext = xr.Dataset(block, coords={'time': new}, attrs=attrs)
+    for v, a in var_attrs.items():
+        ext[v].attrs = a
+    ext.to_zarr(str(store), mode='a', append_dim='time', compute=False, zarr_format=3)
+    logger.info(f'---> {Path(store).name} extended by {new.size} time steps, to {new[-1]}')
+    return new.size

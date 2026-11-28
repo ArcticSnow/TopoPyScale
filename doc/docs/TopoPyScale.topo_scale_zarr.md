@@ -25,7 +25,7 @@ Create the ERA5 store from yearly netcdf files with fetch_era5.netcdf_to_zarr().
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L47"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L48"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `accumulation`
 
@@ -54,7 +54,7 @@ A store holds at each time stamp the accumulation over the accumulation_hours ho
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L103"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L104"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `tp_attrs`
 
@@ -69,7 +69,33 @@ tp_attrs(tstep_h)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L109"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L576"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `store_layout`
+
+```python
+store_layout(store)
+```
+
+Shard sizes (points, time steps) of a store of downscaled points: blocks that write into it must use them, so that each thread writes its own shards. 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L589"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `extend_store`
+
+```python
+extend_store(store, times)
+```
+
+Extend a store of downscaled points to the time steps times (after its last one): its variables get empty values for them, its attributes are kept. 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L110"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `ClimateDownscaler`
 Downscale an ERA5 zarr store to a list of points. 
@@ -87,6 +113,8 @@ Downscale an ERA5 zarr store to a list of points.
  - <b>`target_EPSG`</b> (int):  EPSG code of x, y 
  - <b>`start_date, end_date (str)`</b>:  period to downscale (end_date included) 
  - <b>`tstep`</b> (str):  '1h', '3h' or '6h' 
+ - <b>`times`</b> (DatetimeIndex):  time steps to downscale, instead of start_date and end_date: a part of an existing  store (see time_offset) 
+ - <b>`time_offset`</b> (int):  position of the first time step in the output store, which already exists and covers the  time steps (see extend_store). 0 for a store created by setup_output_store() 
  - <b>`varout`</b> (list):  variables to store, default varout_default 
  - <b>`interp_method`</b> (str):  'idw' or 'linear' 
  - <b>`lw_terrain_flag`</b> (bool):  add the longwave emitted by the surrounding terrain 
@@ -112,7 +140,7 @@ Downscale an ERA5 zarr store to a list of points.
  - <b>`terrain_albedo`</b>:  albedo of the surrounding terrain reflecting shortwave to the point: 0 (default, off), a  value, or a DataArray (point_name, time), e.g. snow albedo of a snow model. Adds the output SW_terrain 
  - <b>`wind`</b> (dict):  wind options from wind.setup() (None: pressure-level wind). Blending needs u10 and v10 in the  ERA5 store 
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L161"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L166"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `ClimateDownscaler.__init__`
 
@@ -146,7 +174,9 @@ __init__(
     lw_terrain_temperature='air',
     diffuse_model='isotropic',
     terrain_albedo=0.0,
-    wind=None
+    wind=None,
+    times=None,
+    time_offset=0
 )
 ```
 
@@ -159,21 +189,24 @@ __init__(
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L527"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L541"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `ClimateDownscaler.downscale`
 
 ```python
-downscale(n_core=1)
+downscale(n_core=1, steps=None, create=True, on_block=None)
 ```
 
-Downscale all points and write them to the output store. 
+Downscale the points and write them to the output store. 
 
 
 
 **Args:**
  
  - <b>`n_core`</b> (int):  number of threads processing point blocks in parallel. Blocks write disjoint shards. 
+ - <b>`steps`</b> (array):  boolean, the time steps of tvec to downscale. Default: all 
+ - <b>`create`</b> (bool):  create the output store first (setup_output_store). False to write into an existing  store, at positions time_offset + t 
+ - <b>`on_block`</b> (callable):  called as on_block(t0, t1) once time steps t0:t1 of tvec are written for all points 
 
 
 
@@ -183,7 +216,7 @@ Downscale all points and write them to the output store.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L496"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L509"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `ClimateDownscaler.process_block`
 
@@ -201,7 +234,7 @@ Downscale points p0:p1 (positions in df_centroids) for time steps t0:t1 and writ
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L363"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_scale_zarr.py#L376"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `ClimateDownscaler.setup_output_store`
 

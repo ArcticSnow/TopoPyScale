@@ -88,10 +88,7 @@ class FetchERA5():
             lastdate = return_last_fullday()
             self.config.project.end = self.config.project.end.replace(year=lastdate.year, month=lastdate.month,
                                                                         day=lastdate.day)
-            # downscaled outputs are rewritten
-            shutil.rmtree(self.config.outputs.path / "downscaled", ignore_errors=True)
-            os.makedirs(self.config.outputs.path / "downscaled", exist_ok=True)
-            logger.info('---> Downscaled directory cleaned')
+            # the downscaling computes the days added since the last run, and those whose ERA5 was rewritten
 
     @staticmethod
     def load_config(config_file):

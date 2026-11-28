@@ -25,10 +25,14 @@ CODE = {'z': 1, 't': 2, 'u': 3, 'v': 4, 'q': 5, 't2m': 6, 'd2m': 7, 'sp': 8, 'ss
 INSTANT, ACCUM = ['t2m', 'd2m', 'sp'], ['tp', 'ssrd', 'strd']
 
 
-def value(var, times, levels, lat, lon):
-    hours = (pd.DatetimeIndex(times) - REF) / pd.Timedelta('1h')
-    return (100 * CODE[var] + 0.01 * hours.values[:, None, None, None] + np.asarray(levels)[None, :, None, None] / 1e4
-            + lat[None, None, :, None] / 10 + lon[None, None, None, :] / 1000)
+def value(var, times, levels, lat, lon, shift_day=None):
+    times = pd.DatetimeIndex(times)
+    hours = (times - REF) / pd.Timedelta('1h')
+    out = (100 * CODE[var] + 0.01 * hours.values[:, None, None, None] + np.asarray(levels)[None, :, None, None] / 1e4
+           + lat[None, None, :, None] / 10 + lon[None, None, None, :] / 1000)
+    if shift_day is not None:       # (day, offset): other values for one day, as ERA5T revised
+        out = out + shift_day[1] * (times.normalize() == pd.Timestamp(shift_day[0]))[:, None, None, None]
+    return out
 
 
 class CostLimit(Exception):
@@ -39,9 +43,9 @@ class FakeCDS:
     """Fake CDS client. fail: {request key: number of failures (ConnectionError)}; corrupt: keys answered once
     with an HTML page; max_days: days per request above which the cost limit is exceeded."""
 
-    def __init__(self, fail=None, corrupt=(), max_days=None, drop_day=None):
+    def __init__(self, fail=None, corrupt=(), max_days=None, drop_day=None, shift_day=None):
         self.calls, self.fail, self.corrupt = [], dict(fail or {}), set(corrupt)
-        self.max_days, self.drop_day = max_days, drop_day
+        self.max_days, self.drop_day, self.shift_day = max_days, drop_day, shift_day
         self.lock = threading.Lock()
 
     def retrieve(self, dataset, request, target):
@@ -71,12 +75,12 @@ class FakeCDS:
         if stream == 'plev':
             levels = sorted((float(p) for p in request['pressure_level']), reverse=True)   # as the CDS: descending
             ds = xr.Dataset({v: (('valid_time', 'pressure_level', 'latitude', 'longitude'),
-                                 value(v, times, levels, lat, lon).astype('float32')) for v in short},
+                                 value(v, times, levels, lat, lon, self.shift_day).astype('float32')) for v in short},
                             coords={**coords, 'pressure_level': levels})
             ds.to_netcdf(target, engine='scipy')
             return target
-        fields = {v: (('valid_time', 'latitude', 'longitude'), value(v, times, [0.], lat, lon)[:, 0].astype('float32'))
-                  for v in short}
+        fields = {v: (('valid_time', 'latitude', 'longitude'),
+                      value(v, times, [0.], lat, lon, self.shift_day)[:, 0].astype('float32')) for v in short}
         if stream == 'zsurf':
             xr.Dataset({'z': (('valid_time', 'latitude', 'longitude'),
                               np.broadcast_to(1000 * lat[None, :, None], (1, lat.size, lon.size)).astype('float32'))},
@@ -117,7 +121,8 @@ def check_store(store, start, end):
     np.testing.assert_allclose(lon, [7.25, 7.5])
     assert list(ds.level.values) == [700, 850, 1000]
     assert set(ds.data_vars) == {'z', 't', 'u', 'v', 'q', 't2m', 'd2m', 'sp', 'tp', 'ssrd', 'strd', 'z_surf',
-                                 'filled_plev', 'filled_surf'}
+                                 'filled_plev', 'filled_surf', 'written'}
+    assert (ds.written.values > 0).all()          # every time step stamped when written
     sel = ds.sel(time=times)
     assert sel.filled_plev.values.all() and sel.filled_surf.values.all()
     for v in ['z', 't', 'u', 'v', 'q']:
@@ -170,6 +175,23 @@ def test_rerun_and_longer_period_fetch_only_what_is_missing(cds, tmp_path):
     # nor hold another request
     with pytest.raises(ValueError, match='levels'):
         fetch(tmp_path, plevels=[700, 850])
+
+
+def test_write_stamps_change_only_with_the_values(cds, tmp_path):
+    """A month fetched again keeps the stamps of the days it does not change: only those are downscaled again."""
+    cds()
+    store = fetch(tmp_path)
+    times = es.time_axis('2020-01-30', '2020-02-02', '1h')
+    first = es.written_stamps(store, times)
+    assert (first > 0).all()
+    # February is incomplete for a longer period: fetched again, with other values on Feb 1 only
+    cds(shift_day=('2020-02-01', 0.5))
+    fetch(tmp_path, end='2020-02-03')
+    again = es.written_stamps(store, times)
+    feb1 = times.normalize() == pd.Timestamp('2020-02-01')
+    assert (again[~feb1] == first[~feb1]).all() and (again[feb1] > first[feb1]).all()
+    assert (es.written_stamps(store, es.time_axis('2020-02-03', '2020-02-03', '1h')) > 0).all()
+    assert (es.written_stamps(store, pd.DatetimeIndex(['1999-01-01'])) == 0).all()
 
 
 def test_transient_errors_are_retried(cds, tmp_path):

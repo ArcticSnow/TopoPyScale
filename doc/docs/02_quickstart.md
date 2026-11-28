@@ -101,8 +101,10 @@ Running the same script again reuses what is already computed. Each output recor
 | `dem.file` content | all steps |
 | `sampling` (method, `n_clusters`, features, mask, groups, points csv) | clusters, horizons, downscaling |
 | `dem.horizon_increments` | horizons, downscaling |
-| `project.start` / `end`, `climate`, `toposcale`, `outputs.variables`, a climate store with other variables, grid or time steps | downscaling |
-| `project.cpu_cores`, `toposcale.point_block` / `time_block`, `physics_checks` | nothing |
+| `climate`, `toposcale`, `outputs.variables`, a climate store with other variables or grid, an earlier `project.start` | downscaling |
+| a later `project.end` | the new time steps of the downscaling |
+| climate data written again by `get_era5()` (ERA5T days of a `realtime` project) | the time steps they cover |
+| a later `project.start` or an earlier `project.end`, `project.cpu_cores`, `toposcale.point_block` / `time_block`, `physics_checks` | nothing |
 
 `mp.status()` shows the state of each output before running anything:
 
@@ -122,10 +124,21 @@ mp.status()
 ```python
 mp.update({'project.end': '2021-12-31'})        # or mp.update(project={'end': '2021-12-31'})
 mp.compute_dem_param(); mp.extract_topo_param(); mp.compute_horizon()   # reused
-mp.downscale_climate()                                                  # recomputed
+mp.downscale_climate()                                                  # only the new time steps
 ```
 
-The record is stored in the output itself (attribute `topopyscale_provenance`), so it follows the file when it is copied. Outputs written by TopoPyScale 1.1 and earlier have none: the DEM parameters and points are reused with a message (delete them to recompute), the downscaled store is recomputed once. The climate store is compared by its variables, grid and time steps within the project period: after replacing values in place (same layout), delete `outputs/downscaled/down.zarr` to recompute it.
+The record is stored in the output itself (attribute `topopyscale_provenance`), so it follows the file when it is copied. Outputs written by TopoPyScale 1.1 and earlier have none: the DEM parameters and points are reused with a message (delete them to recompute), the downscaled store is recomputed once.
+
+### Downscaling over time
+
+The downscaled store also records, for each time step, whether it is computed, and from which write of the climate data: `get_era5()` stamps each time step of `ERA5.zarr` when it writes it with new values. A run then computes only the time steps of the project period that the store lacks, or whose climate data were written again since, and keeps the rest:
+
+- **a longer period**: `project.end` a year later computes that year only. The store keeps its chunks along time, so that it grows without being rewritten.
+- **daily updates** (`climate.era5.realtime: True`): each run fetches the current month again, and downscales the new day, plus any day that ERA5T revised. The days of the month that did not change keep their stamps and are not downscaled again.
+- **a run stopped half way** resumes at the first block of time steps it did not finish (`toposcale.time_block`, one year by default).
+- **a shorter period** is read from the store: `mp.downscaled` holds the time steps of the project period.
+
+The results are the same, value for value, as those of the whole period computed at once. An earlier `project.start` recomputes the store, as a zarr store cannot grow backwards; so does any change of the settings of the downscaling. Climate stores converted from netcdf files (TopoPyScale 1.1, `fetch_era5.netcdf_to_zarr`) have no stamps: their values replaced in place are not seen, delete `outputs/downscaled/down.zarr` to recompute it after that.
 
 ## Plotting
 

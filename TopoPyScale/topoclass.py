@@ -12,6 +12,7 @@ project/
 
 """
 import copy
+from types import SimpleNamespace
 import json
 import os
 import shutil
@@ -222,8 +223,7 @@ class Topoclass(object):
     def _set(self, step, value):
         self.__dict__.setdefault('_state', {})[step] = value
 
-    @staticmethod
-    def _read_output(step, path):
+    def _read_output(self, step, path):
         if step == 'dem_param':
             return xr.open_dataset(path)
         if step == 'sampling':
@@ -231,11 +231,21 @@ class Topoclass(object):
         if step == 'horizons':
             with xr.open_dataarray(path, engine='h5netcdf') as da:
                 return da.load()
-        return tu.open_downscaled_store(path)
+        times = self._project_times()           # the store may hold more time steps than the project period
+        return tu.open_downscaled_store(path).sel(time=slice(times[0], times[-1]))
+
+    def _changes(self, step):
+        """What changed since the output of a step was made: [] if up to date, None if it has no record."""
+        if step == 'downscaling':
+            if self._saved(step) is None:
+                return None
+            plan = self._downscaling_plan()
+            return [] if plan.mode == 'none' else plan.reasons
+        return pv.changes(self._saved(step), self._expected(step))
 
     def _warn_if_out_of_date(self, step, path):
         try:
-            diff = pv.changes(self._saved(step), self._expected(step))
+            diff = self._changes(step)
         except Exception:           # the warning is a convenience: never fail a read on it
             return
         if diff:
@@ -418,7 +428,8 @@ class Topoclass(object):
                               'points': pv.frame_signature(df, ['point_name', 'x', 'y'])})
         if step == 'downscaling':
             src = c.climate[c.project.climate]
-            settings = {'start': pd.Timestamp(c.project.start), 'end': pd.Timestamp(c.project.end), 'epsg': c.dem.epsg,
+            # the period is not a setting: the time steps of the store are followed one by one (_downscaling_plan)
+            settings = {'epsg': c.dem.epsg,
                         'climate': {'source': c.project.climate, 'store': src.zarr_store, 'timestep': src.timestep,
                                     'accumulation_window': src.accumulation_window,
                                     'precip_lapse_rate': c.climate.precip_lapse_rate,
@@ -429,7 +440,7 @@ class Topoclass(object):
             points = pv.signature(self._saved('sampling')) or pv.frame_signature(df, ['point_name', 'x', 'y'])
             inputs = {'points': points, 'horizons': pv.signature(self._saved('horizons')),
                       'dem_param': pv.signature(self._saved('dem_param')),
-                      'climate_store': pv.climate_signature(store, c.project.start, c.project.end)}
+                      'climate_store': pv.climate_layout(store)}
             se_cfg = c.toposcale.surface_effect or {}
             for k in ['coefficients', 'context_dem']:
                 if se_cfg.get(k):
@@ -478,7 +489,7 @@ class Topoclass(object):
             if not path.exists():
                 rows.append((step, path.name, 'missing', ''))
             else:
-                diff = pv.changes(self._saved(step), self._expected(step))
+                diff = self._changes(step)
                 state = 'earlier version' if diff is None else 'up to date' if not diff else 'out of date'
                 if state == 'up to date' and stale:
                     state, diff = 'out of date', [f'follows {stale}']
@@ -592,7 +603,7 @@ class Topoclass(object):
             records = json.loads(records_file.read_text()) if records_file.is_file() else {}
         except ValueError:
             records = {}
-        down = pv.signature(self._saved('downscaling'))
+        down = self._downscaled_signature()
         for ename, opts in exports:
             # an export given twice, with other options, is recorded once per options
             key = ename if [e for e, _ in exports].count(ename) == 1 else f'{ename}:{pv.dumps(opts)}'
@@ -610,6 +621,15 @@ class Topoclass(object):
                              if before.get(f) != t)
             records[key] = {'record': expected, 'files': written}
             records_file.write_text(json.dumps(records, indent=1))
+
+    def _downscaled_signature(self):
+        """Signature of the downscaled points of the project period: record, time steps computed, period."""
+        saved = self._saved('downscaling')
+        if saved is None:
+            return None
+        times = self._project_times()
+        steps = pv.read_zarr_attr(self._output_path('downscaling'), pv.TIME_STEPS)
+        return pv.signature({'record': saved, 'steps': steps, 'period': [str(times[0]), str(times[-1])]})
 
     def _output_files(self):
         """Files of the outputs folder (except the downscaled store, logs and tmp) and their modification times."""
@@ -1042,19 +1062,31 @@ class Topoclass(object):
     def downscale_climate(self):
         """
         Downscale the climate forcing to the points, into the zarr store outputs/downscaled/<zarr_store>
-        (topo_scale_zarr.ClimateDownscaler). An existing store is reused if it was made from the same points,
-        horizons, climate store and settings (project period, climate and toposcale sections, outputs.variables),
-        and recomputed otherwise.
+        (topo_scale_zarr.ClimateDownscaler).
+
+        The store is computed again when the points, horizons, DEM parameters, the variables or grid of the climate
+        store, or the settings (climate and toposcale sections, outputs.variables) changed. Otherwise only the time
+        steps of the project period that are not in the store yet (a later project.end), or whose climate data were
+        written again since (ERA5T days fetched again by get_era5()), are computed: the rest of the store is kept.
+        A run stopped half way resumes where it stopped.
         """
         self._prepare_dem()
         store = self._output_path('downscaling')
         self._climate_store()             # converted or rebuilt first: its signature is an input of the step
-        expected = self._expected('downscaling')
-        if self._reuse(store, self._saved('downscaling'), expected, reuse_unknown=False):
-            self.downscaled_pts = tu.open_downscaled_store(store)
+        plan = self._downscaling_plan()
+        if plan.mode == 'none':
+            logger.info(f'---> {store.name} up to date: reused')
+            self._set('downscaling', None)
+            self._get('downscaling')
             return
-        self.downscaled_pts = self._downscale_zarr(self.config.outputs.downscaled)
-        pv.write_zarr_attr(store, expected)
+        if plan.mode == 'full' and store.exists():
+            logger.info(f'---> {store.name} out of date ({"; ".join(plan.reasons)}): recomputing')
+            shutil.rmtree(store)
+        elif plan.mode == 'steps':
+            logger.info(f'---> {store.name}: {"; ".join(plan.reasons)}: downscaling these time steps')
+        self._downscale_zarr(self.config.outputs.downscaled, plan)
+        self._set('downscaling', None)
+        self._get('downscaling')
 
         # remove tmp directories
         if self.config.clean_up.rm_tmp_dirs:
@@ -1104,8 +1136,11 @@ class Topoclass(object):
             fe.netcdf_to_zarr(path_to_netcdfs=nc_dir, zarrout=store)
         return store
 
-    def _downscale_zarr(self, downscaled_dir):
-        """Downscale all points from the climate zarr store into one zarr store of downscaled points."""
+    def _downscale_zarr(self, downscaled_dir, plan=None):
+        """
+        Downscale the points from the climate zarr store into the zarr store of downscaled points: all of the
+        project period into a new store (plan None or full), or the time steps of plan.todo into the existing store.
+        """
         variables = self.config.outputs.variables
         df = self.toposub.df_centroids
         surface = se.setup(df, self.config.toposcale.surface_effect, self.config.dem.filepath, self.config.dem.epsg)
@@ -1114,6 +1149,16 @@ class Topoclass(object):
                          surface=surface)
         if (surface is not None and surface.get('weight') is not None) or (wind is not None and 'curvature' in wind):
             df.to_pickle(self.config.outputs.path / self.config.outputs.file.df_centroids)
+        point_block, time_block = self.config.toposcale.point_block, self.config.toposcale.time_block
+        span = None
+        if plan is not None:
+            todo = np.flatnonzero(plan.todo)
+            span = slice(int(todo[0]), int(todo[-1]) + 1) if plan.mode == 'steps' else slice(0, plan.axis.size)
+            if plan.mode == 'steps':
+                store = downscaled_dir / self._downscaled_store_name()
+                tz.extend_store(store, plan.axis)
+                # the shards of the existing store: each thread writes its own
+                point_block, time_block = tz.store_layout(store)
         cda = tz.ClimateDownscaler(
             era5_zarr_path=self._climate_store(),
             output_path=downscaled_dir,
@@ -1123,6 +1168,8 @@ class Topoclass(object):
             target_EPSG=self.config.dem.epsg,
             start_date=self.config.project.start,
             end_date=self.config.project.end,
+            times=None if plan is None else plan.axis[span],
+            time_offset=0 if plan is None else span.start,
             tstep=self.config.climate[self.config.project.climate].timestep,
             varout=list(variables) if isinstance(variables, (list, tuple)) and len(variables) else None,
             interp_method=self.config.toposcale.interpolation_method,
@@ -1130,8 +1177,8 @@ class Topoclass(object):
             precip_lapse_rate_flag=self.config.climate.precip_lapse_rate,
             store_name=self._downscaled_store_name(),
             precip_lapse_rate_max_factor=self.config.climate.precip_lapse_rate_max_factor,
-            point_block=self.config.toposcale.point_block,
-            time_block=self.config.toposcale.time_block,
+            point_block=point_block,
+            time_block=time_block,
             surface_effect=surface,
             shading_substeps=self.config.toposcale.solar_substeps,
             accumulation_window=self._accumulation_window(),
@@ -1144,7 +1191,93 @@ class Topoclass(object):
             terrain_albedo=self.config.toposcale.SW_terrain_albedo,
             wind=wind)
         n_core = self.config.project.parallelization.setting.multicore.CPU_cores
-        return cda.downscale(n_core=n_core)
+        if plan is None:
+            return cda.downscale(n_core=n_core)
+        store = cda.store
+        if plan.mode == 'full':
+            cda.setup_output_store()
+            pv.write_zarr_attr(store, self._expected('downscaling'))
+        self._write_time_steps(store, plan)
+
+        def written(t0, t1):          # time steps t0:t1 of the block are in the store, for all points
+            i0, i1 = span.start + t0, span.start + t1
+            plan.done[i0:i1] = True
+            plan.stamps[i0:i1] = plan.now[i0:i1]
+            self._write_time_steps(store, plan)
+
+        return cda.downscale(n_core=n_core, steps=plan.todo[span], create=False, on_block=written)
+
+    @staticmethod
+    def _write_time_steps(store, plan):
+        pv.write_zarr_attr(store, {'time0': str(plan.axis[0]), 'steps': pv.encode_steps(plan.done, plan.stamps)},
+                           key=pv.TIME_STEPS)
+
+    def _project_times(self):
+        """Time steps of the project period."""
+        c = self.config
+        return pd.date_range(c.project.start, pd.Timestamp(c.project.end) + pd.Timedelta('1D'),
+                             freq=c.climate[c.project.climate].timestep, inclusive='left')
+
+    def _downscaling_plan(self):
+        """
+        What downscale_climate() has to compute.
+
+        Returns:
+            namespace: mode ('full': a new store, 'steps': some time steps of the store, 'none'), reasons (what
+                changed), axis (time steps of the store after the run), todo (time steps of axis to compute), done
+                and stamps (time steps of axis in the store, and the write stamps of the climate data they were
+                computed from), now (write stamps of the climate data now)
+        """
+        c = self.config
+        store = self._output_path('downscaling')
+        times = self._project_times()
+        climate = c.climate.path / c.climate[c.project.climate].zarr_store
+
+        def stamps_of(t):
+            return es.written_stamps(climate, t) if climate.exists() else np.zeros(len(t), dtype='uint64')
+
+        def plan(mode, reasons, axis=times, done=None, stamps=None, todo=None, now=None):
+            n = len(axis)
+            return SimpleNamespace(mode=mode, reasons=reasons, axis=axis,
+                                   done=np.zeros(n, bool) if done is None else done,
+                                   stamps=np.zeros(n, 'uint64') if stamps is None else stamps,
+                                   todo=np.ones(n, bool) if todo is None else todo,
+                                   now=stamps_of(axis) if now is None else now)
+
+        if not store.exists():
+            return plan('full', ['missing'])
+        saved = self._saved('downscaling')
+        diff = pv.changes(saved, self._expected('downscaling'))
+        if diff is None:
+            return plan('full', ['made by an earlier version'])
+        if diff:
+            return plan('full', diff)
+        with xr.open_zarr(str(store)) as ds:
+            stored = pd.DatetimeIndex(ds.time.values)
+        step = pd.Timedelta(c.climate[c.project.climate].timestep)
+        if times[0] < stored[0] or (times[0] - stored[0]) % step:
+            return plan('full', [f'the project starts on {times[0]}, before the store ({stored[0]})'])
+        axis = stored
+        if times[-1] > stored[-1]:
+            axis = stored.append(pd.date_range(stored[-1] + step, times[-1], freq=step))
+        status = pv.read_zarr_attr(store, pv.TIME_STEPS) or {}
+        if status.get('time0') == str(stored[0]):
+            done, stamps = pv.decode_steps(status.get('steps'), axis.size)
+            done[stored.size:] = False
+        else:
+            done, stamps = np.zeros(axis.size, bool), np.zeros(axis.size, 'uint64')
+        idx = axis.get_indexer(times)
+        now = stamps.copy()
+        now[idx] = stamps_of(times)
+        missing = ~done[idx]
+        changed = done[idx] & (stamps[idx] != now[idx])
+        todo = np.zeros(axis.size, bool)
+        todo[idx[missing | changed]] = True
+        reasons = []
+        for mask, what in [(missing, 'not downscaled yet'), (changed, 'with climate data written again since')]:
+            if mask.any():
+                reasons.append(f'{int(mask.sum())} time steps {what} ({times[mask][0]} to {times[mask][-1]})')
+        return plan('steps' if todo.any() else 'none', reasons, axis, done, stamps, todo, now)
 
     def check_physics(self, strict=False, snow_partition_method=None, fname='physics_checks.csv', points=None):
         """

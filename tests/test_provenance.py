@@ -91,20 +91,17 @@ def test_a_change_recomputes_its_step_and_the_steps_after_it(project):
     assert set(states(mp).values()) == {'up to date'}
 
 
-def test_a_new_period_only_recomputes_the_downscaling(project, case):
+def test_a_shorter_period_keeps_the_store(project, case):
+    """A shorter period is a part of the store: nothing is computed (see test_incremental for a longer one)."""
     root, cfg = project
     mp = new(cfg)
     run(mp)
     before = mtimes(root)
     mp.update({'project.end': case.start})
-    st = mp.status()
-    assert st.state.to_dict() == {'dem_param': 'up to date', 'sampling': 'up to date', 'horizons': 'up to date',
-                                  'downscaling': 'out of date'}
-    assert st.loc['downscaling', 'changes'].startswith('end:')
+    assert set(states(mp).values()) == {'up to date'}
     run(mp)
-    after = mtimes(root)
-    assert after['dem_param'] == before['dem_param'] and after['horizons'] == before['horizons']
-    assert mp.downscaled_pts.sizes['time'] == 24
+    assert mtimes(root) == before
+    assert mp.downscaled.sizes['time'] == 24
 
 
 def test_options_that_do_not_change_results_keep_the_outputs(project):
@@ -199,13 +196,26 @@ def test_changes_lists_what_differs():
     assert pv.changes(old, old | {'version': 1})[0] == 'sampling computation changed (version 0 -> 1)'
 
 
-def test_climate_signature_ignores_time_steps_outside_the_period(case, tmp_path):
+def test_climate_layout_ignores_the_time_steps(case, tmp_path):
     from TopoPyScale import fetch_era5 as fe
     syn.write_era5_netcdf(case, tmp_path / 'nc', n_parts=1)
     quiet(fe.netcdf_to_zarr, tmp_path / 'nc', tmp_path / 'ERA5.zarr')
-    t0 = case.start
-    t1 = str((pd.Timestamp(case.start) + pd.Timedelta('1D')).date())
-    first_day = pv.climate_signature(tmp_path / 'ERA5.zarr', t0, t0)
-    assert first_day == pv.climate_signature(tmp_path / 'ERA5.zarr', t0, t0)
-    assert first_day != pv.climate_signature(tmp_path / 'ERA5.zarr', t0, t1)
-    assert pv.climate_signature(tmp_path / 'missing.zarr', t0, t1) is None
+    short = syn.make_era5(start=case.start, n_days=1)
+    syn.write_era5_netcdf(short, tmp_path / 'nc1', n_parts=1)
+    quiet(fe.netcdf_to_zarr, tmp_path / 'nc1', tmp_path / 'short.zarr')
+    assert pv.climate_layout(tmp_path / 'ERA5.zarr') == pv.climate_layout(tmp_path / 'short.zarr')
+    assert pv.climate_layout(tmp_path / 'missing.zarr') is None
+    coarse = syn.make_era5(start=case.start, n_days=1, d=0.5)
+    syn.write_era5_netcdf(coarse, tmp_path / 'nc2', n_parts=1)
+    quiet(fe.netcdf_to_zarr, tmp_path / 'nc2', tmp_path / 'coarse.zarr')
+    assert pv.climate_layout(tmp_path / 'coarse.zarr') != pv.climate_layout(tmp_path / 'short.zarr')
+
+
+def test_time_steps_encoding():
+    done = np.array([0, 1, 1, 1, 0, 1, 1], bool)
+    stamps = np.array([0, 5, 5, 7, 0, 7, 7], 'uint64')
+    runs = pv.encode_steps(done, stamps)
+    assert runs == [[1, 3, 5], [3, 4, 7], [5, 7, 7]]
+    d, st = pv.decode_steps(runs, 9)
+    assert (d[:7] == done).all() and not d[7:].any() and (st[:7] == stamps).all()
+    assert pv.ranges([0, 1, 1, 0, 1]) == [(1, 3), (4, 5)]

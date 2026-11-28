@@ -13,6 +13,7 @@ S. Filhol, J. Fiddes and contributors
 ---------------
 - **ATTR**
 - **STEP_VERSIONS**
+- **TIME_STEPS**
 
 ---
 
@@ -44,18 +45,18 @@ Signature of the metadata files of a folder: the zarr.json files of a zarr store
 
 <a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L62"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
-## <kbd>function</kbd> `climate_signature`
+## <kbd>function</kbd> `climate_layout`
 
 ```python
-climate_signature(store, start, end)
+climate_layout(store)
 ```
 
-Signature of what a zarr climate store holds for a period: its variables and their attributes, its levels and grid, and its time steps within the period. A store extended to other years keeps its signature for the period; a store with other variables, another grid, or other time steps in the period gets another one. Values replaced in place, with the same layout, are not seen: delete the downscaled store to recompute it after that. 
+Signature of what a zarr climate store holds, apart from its time steps: its variables and their attributes, its levels and grid. A store with other variables or another grid gets another signature; its time steps are compared one by one by their write stamps (era5_store.written_stamps). 
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L87"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L82"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `frame_signature`
 
@@ -68,7 +69,7 @@ Signature of the values of a dataframe (or of some of its columns).
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L99"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L94"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `jsonable`
 
@@ -81,7 +82,7 @@ A value as JSON data: numbers, strings, lists and dictionaries; arrays and other
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L119"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L114"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `record`
 
@@ -94,7 +95,7 @@ The provenance of an output: step, its version, settings and input signatures.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L125"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L120"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `dumps`
 
@@ -109,7 +110,7 @@ dumps(rec)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L129"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L124"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `loads`
 
@@ -122,7 +123,7 @@ A record from its JSON text; None if there is none (outputs of TopoPyScale 1.1 a
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L139"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L134"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `signature`
 
@@ -135,7 +136,7 @@ Short signature of a record, used as the input signature of the steps after it.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L152"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L147"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `changes`
 
@@ -154,28 +155,67 @@ What differs between the record of an output and the record its step would write
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L183"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L181"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `read_zarr_attr`
 
 ```python
-read_zarr_attr(store)
+read_zarr_attr(store, key='topopyscale_provenance')
 ```
 
-Record stored in the root attributes of a zarr store, None if none. 
+JSON stored in a root attribute of a zarr store (default: the provenance record), None if none. 
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L189"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L187"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `write_zarr_attr`
 
 ```python
-write_zarr_attr(store, rec)
+write_zarr_attr(store, rec, key='topopyscale_provenance')
 ```
 
-Store a record in the root attributes of a zarr store, keeping its consolidated metadata up to date. 
+Store JSON in a root attribute of a zarr store, keeping its consolidated metadata up to date. 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L201"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `encode_steps`
+
+```python
+encode_steps(done, stamps)
+```
+
+The time steps of a store already computed, as runs [first, last + 1, stamp] of consecutive steps computed from climate data with the same write stamp (see era5_store.written_stamps). 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L221"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `decode_steps`
+
+```python
+decode_steps(runs, n)
+```
+
+Arrays done (bool) and stamps (uint64) of n time steps from the runs of encode_steps(). 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/provenance.py#L232"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `ranges`
+
+```python
+ranges(mask)
+```
+
+Runs [first, last + 1) of the True values of a boolean array. 
 
 
 

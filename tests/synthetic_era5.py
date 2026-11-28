@@ -222,4 +222,4 @@ def write_project(case, root, n_clusters=4):
                         'verbose': False, 'log_file': False},
             'climate': {'era5': {'plevels': [700, 850, 1000]}},
             'dem': {'file': 'dem.tif', 'epsg': EPSG, 'horizon_increments': 45},
-            'sampling': {'toposub': {'n_clusters': n_clusters, 'clustering_method': 'kmean'}}}
+            'sampling': {'toposub': {'n_clusters': n_clusters, 'clustering_method': 'kmean', 'random_seed': 2}}}

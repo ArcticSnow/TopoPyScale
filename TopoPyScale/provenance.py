@@ -59,12 +59,11 @@ def directory_signature(path):
     return h.hexdigest()[:16]
 
 
-def climate_signature(store, start, end):
+def climate_layout(store):
     """
-    Signature of what a zarr climate store holds for a period: its variables and their attributes, its levels and
-    grid, and its time steps within the period. A store extended to other years keeps its signature for the period;
-    a store with other variables, another grid, or other time steps in the period gets another one. Values replaced
-    in place, with the same layout, are not seen: delete the downscaled store to recompute it after that.
+    Signature of what a zarr climate store holds, apart from its time steps: its variables and their attributes,
+    its levels and grid. A store with other variables or another grid gets another signature; its time steps are
+    compared one by one by their write stamps (era5_store.written_stamps).
     """
     import xarray as xr
     store = Path(store)
@@ -72,15 +71,11 @@ def climate_signature(store, start, end):
         return None
     h = hashlib.sha256()
     with xr.open_zarr(str(store), consolidated=None) as ds:
-        for v in sorted(v for v in ds.data_vars if not str(v).startswith('filled_')):
+        for v in sorted(v for v in ds.data_vars if not str(v).startswith('filled_') and v != 'written'):
             h.update(f'{v}{sorted(ds[v].dims)}{json.dumps(jsonable(dict(ds[v].attrs)))}'.encode())
         for c in ('level', 'latitude', 'longitude'):
             if c in ds.coords:
                 h.update(np.asarray(ds[c].values, dtype=float).tobytes())
-        if 'time' in ds.coords:
-            t = pd.DatetimeIndex(ds.time.values)
-            t = t[(t >= pd.Timestamp(start)) & (t < pd.Timestamp(end) + pd.Timedelta('1D'))]
-            h.update(t.asi8.tobytes())
     return h.hexdigest()[:16]
 
 
@@ -180,20 +175,62 @@ def _short(v, n=40):
     return s if len(s) <= n else s[:n - 3] + '...'
 
 
-def read_zarr_attr(store):
-    """Record stored in the root attributes of a zarr store, None if none."""
+TIME_STEPS = 'topopyscale_time_steps'
+
+
+def read_zarr_attr(store, key=ATTR):
+    """JSON stored in a root attribute of a zarr store (default: the provenance record), None if none."""
     import zarr
-    return loads(zarr.open_group(str(store), mode='r', use_consolidated=False).attrs.get(ATTR))
+    return loads(zarr.open_group(str(store), mode='r', use_consolidated=False).attrs.get(key))
 
 
-def write_zarr_attr(store, rec):
-    """Store a record in the root attributes of a zarr store, keeping its consolidated metadata up to date."""
+def write_zarr_attr(store, rec, key=ATTR):
+    """Store JSON in a root attribute of a zarr store, keeping its consolidated metadata up to date."""
     import zarr
     consolidated = True
     try:
         zarr.open_group(str(store), mode='r', use_consolidated=True)
     except (ValueError, KeyError, OSError):
         consolidated = False
-    zarr.open_group(str(store), mode='a', use_consolidated=False).attrs[ATTR] = dumps(rec)
+    zarr.open_group(str(store), mode='a', use_consolidated=False).attrs[key] = dumps(rec)
     if consolidated:
         zarr.consolidate_metadata(str(store))
+
+
+# ---------------------------------------------------------------------------------------------------- time steps
+def encode_steps(done, stamps):
+    """
+    The time steps of a store already computed, as runs [first, last + 1, stamp] of consecutive steps computed from
+    climate data with the same write stamp (see era5_store.written_stamps).
+    """
+    done = np.asarray(done, dtype=bool)
+    stamps = np.asarray(stamps, dtype='uint64')
+    runs, i, n = [], 0, done.size
+    while i < n:
+        if not done[i]:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and done[j] and stamps[j] == stamps[i]:
+            j += 1
+        runs.append([i, j, int(stamps[i])])
+        i = j
+    return runs
+
+
+def decode_steps(runs, n):
+    """Arrays done (bool) and stamps (uint64) of n time steps from the runs of encode_steps()."""
+    done = np.zeros(n, dtype=bool)
+    stamps = np.zeros(n, dtype='uint64')
+    for i0, i1, stamp in runs or []:
+        i0, i1 = max(0, int(i0)), min(n, int(i1))
+        done[i0:i1] = True
+        stamps[i0:i1] = int(stamp)
+    return done, stamps
+
+
+def ranges(mask):
+    """Runs [first, last + 1) of the True values of a boolean array."""
+    mask = np.asarray(mask, dtype=bool)
+    edges = np.flatnonzero(np.diff(np.concatenate([[0], mask.astype(int), [0]])))
+    return [(int(a), int(b)) for a, b in zip(edges[::2], edges[1::2])]

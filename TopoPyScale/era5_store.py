@@ -46,6 +46,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# time.time_ns() of the last write of each time step (see written_stamps)
+WRITTEN = 'written'
+
 GRID = 0.25
 STREAMS = ('plev', 'surf')
 STEP_HOURS = {'1h': 1, '3h': 3, '6h': 6}
@@ -436,6 +439,7 @@ class Era5Store:
         levels = np.asarray(self.request['levels'], dtype=float)
         nt = self.times.size
         flags = {f'filled_{s}': ('time', da.zeros(nt, dtype='uint8', chunks=self.time_chunk)) for s in STREAMS}
+        flags[WRITTEN] = ('time', da.zeros(nt, dtype='uint64', chunks=self.time_chunk))
         base = xr.Dataset(flags, coords={'time': self.times, 'level': levels, 'latitude': lat, 'longitude': lon},
                           attrs={'era5_request': json.dumps(self.request),
                                  'description': 'ERA5 for TopoPyScale, see TopoPyScale.era5_store',
@@ -502,8 +506,44 @@ class Era5Store:
         if (idx < 0).any() or not (np.diff(idx) == 1).all():
             raise ValueError(f'{task.key}: time steps not contiguous in the store')
         region = slice(int(idx[0]), int(idx[-1]) + 1)
+        changed = self._changed_steps(task.stream, region, ds)
         self._to_zarr(ds, region={'time': region}, mode='r+')
-        self._group('r+')[f'filled_{task.stream}'][region] = 1
+        self._ensure_written()
+        g = self._group('r+')
+        g[f'filled_{task.stream}'][region] = 1
+        if changed.any():
+            stamps = np.asarray(g[WRITTEN][region], dtype='uint64')
+            stamps[changed] = time.time_ns()
+            g[WRITTEN][region] = stamps
+
+    def _changed_steps(self, stream, region, ds):
+        """
+        Time steps of region that ds changes: not written yet, or written with other values. A month fetched again
+        (the current month of a realtime project) keeps the stamps of its days that ERA5 did not change, so that
+        only the others are downscaled again.
+        """
+        g = self._group()
+        changed = np.asarray(g[f'filled_{stream}'][region]) == 0
+        if changed.all():
+            return changed
+        with xr.open_zarr(str(self.path), consolidated=False) as old:
+            for v in ds.data_vars:
+                if v not in old:
+                    return np.ones(changed.size, bool)
+                prev = old[v].isel(time=region).transpose(*ds[v].dims).values
+                new = ds[v].values
+                same = (prev == new) | (np.isnan(prev) & np.isnan(new))
+                changed |= ~same.reshape(same.shape[0], -1).all(axis=1)
+        return changed
+
+    def _ensure_written(self):
+        """The write stamps of the time steps, added to stores written before they existed (zero: unknown)."""
+        g = self._group()
+        if WRITTEN in g:
+            return
+        nt = g['time'].shape[0]
+        template = xr.Dataset({WRITTEN: ('time', da.zeros(nt, dtype='uint64', chunks=self.time_chunk))})
+        self._to_zarr(template, mode='a', compute=False, encoding={WRITTEN: {'chunks': (self.time_chunk,)}})
 
 
 def _jsonable(x):
@@ -525,6 +565,25 @@ def _same(a, b):
         except (TypeError, ValueError):
             return sorted(map(str, a)) == sorted(map(str, b))
     return a == b
+
+
+def written_stamps(store, times):
+    """
+    When each of the time steps times was last written to a climate store (time.time_ns() of the write), as an
+    array of uint64. Zero for time steps of a store written before the stamps existed, or built from netCDF files
+    (fetch_era5.netcdf_to_zarr): their changes are not seen. A downscaled time step whose stamp differs from the
+    one it was computed from is computed again.
+    """
+    out = np.zeros(len(times), dtype='uint64')
+    g = zarr.open_group(str(store), mode='r', use_consolidated=False)
+    if WRITTEN not in g:
+        return out
+    with xr.open_zarr(str(store), consolidated=False) as ds:
+        index = pd.DatetimeIndex(ds.time.values)
+    idx = index.get_indexer(pd.DatetimeIndex(times))
+    stamps = np.asarray(g[WRITTEN][:], dtype='uint64')
+    out[idx >= 0] = stamps[idx[idx >= 0]]
+    return out
 
 
 def store_gaps(store, start, end):
