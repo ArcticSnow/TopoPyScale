@@ -19,7 +19,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import xarray as xr
-from munch import DefaultMunch
 from sklearn.preprocessing import StandardScaler
 from pathlib import Path
 
@@ -27,8 +26,7 @@ from TopoPyScale import fetch_dem as fd
 from TopoPyScale import fetch_era5 as fe
 from TopoPyScale import era5_store as es
 from TopoPyScale import log as tps_log
-from TopoPyScale import config_check
-import yaml
+from TopoPyScale import config_schema
 from datetime import datetime
 from TopoPyScale import solar_geom as sg
 from TopoPyScale import topo_export as te
@@ -39,7 +37,6 @@ from TopoPyScale import topo_sub as ts
 from TopoPyScale import topo_scale_zarr as tz
 from TopoPyScale import wind as wnd
 from TopoPyScale import surface_effect as se
-from TopoPyScale import toposcale_core as core
 from TopoPyScale import topo_utils as tu
 from TopoPyScale import topo_checks as tc
 import logging
@@ -48,21 +45,21 @@ logger = logging.getLogger(__name__)
 
 class Topoclass(object):
     """
-    A python class to bring the typical use-case of toposcale in a user friendly object
+    A downscaling project: its configuration, and the steps from the DEM and ERA5 to the downscaled points.
+
+    Args:
+        config_file (str, Path or dict): config.yml, or the configuration as a dictionary
+        overrides (dict): values replacing those of the config, as dotted keys ({'sampling.toposub.n_clusters': 30})
+            or nested sections. Missing keys take the defaults of config_schema.SCHEMA, and the values are checked
+            (ConfigError lists every problem).
     """
 
-    def __init__(self, config_file):
+    def __init__(self, config_file, overrides=None):
 
-        if not Path(config_file).is_file():
+        if not isinstance(config_file, dict) and not Path(config_file).is_file():
             raise FileNotFoundError(f'Config file {config_file} not found (current directory: {os.getcwd()})')
-        with open(config_file, 'r') as f:
-            raw = yaml.safe_load(f)
-        self.config = DefaultMunch.fromDict(raw)
-        self._config_messages = config_check.check_config(raw)
+        self.config, self._config_messages = config_schema.load_config(config_file, overrides)
         self.config.project.directory = Path(self.config.project.directory or os.getcwd())
-
-        if self.config.outputs.directory in [None, {}]:
-            self.config.outputs.directory = 'outputs'
 
         self.config.outputs.path = Path(self.config.project.directory, self.config.outputs.directory)
         self.config.outputs.tmp_path = self.config.outputs.path / 'tmp'
@@ -127,6 +124,13 @@ class Topoclass(object):
         else:
             logger.info('\n---> DEM file found')
 
+        clim = self.config.climate[self.config.project.climate]
+        if not clim.plevels:
+            clim.plevels, zmax = config_schema.plevels_for_dem(self.config.dem.filepath)
+            logger.info(f'---> {self.config.project.climate}.plevels not set: {min(clim.plevels)} to '
+                        f'{max(clim.plevels)} hPa ({len(clim.plevels)} levels), above the highest DEM cell '
+                        f'({zmax:.0f} m)')
+
         if self.config.project.extent:
             extent_NSWE = self.config.project.extent
             self.config.project.extent = dict(zip(['latN', 'latS', 'lonW', 'lonE'], extent_NSWE))
@@ -158,9 +162,6 @@ class Topoclass(object):
 
         if self.config.project.climate.lower() == 'ifs_forecast':
             self.get_ifs_forecast()
-
-        if not self.config.dem.solar_position_method:
-            self.config.dem.solar_position_method = 'nrel_numpy'
 
     def load_project(self):
         '''
@@ -542,7 +543,7 @@ class Topoclass(object):
             return window
         try:
             with xr.open_zarr(str(self._climate_store())) as era:
-                tstep_h = int(pd.Timedelta(self.config.climate[self.config.project.climate].timestep or '1h')
+                tstep_h = int(pd.Timedelta(self.config.climate[self.config.project.climate].timestep)
                               / pd.Timedelta('1h'))
                 return f'{tz.accumulation(era.time.values, era.attrs, tstep_h)[1]}h'
         except (OSError, ValueError, KeyError, FileNotFoundError):
@@ -565,10 +566,10 @@ class Topoclass(object):
                                  sr_epsg=str(self.config.dem.epsg),
                                  fname=fname,
                                  project_ouput=self.config.outputs.path,
-                                 method_solar=self.config.dem.solar_position_method or 'nrel_numpy',
+                                 method_solar=self.config.dem.solar_position_method,
                                  accumulation_window=self._accumulation_window(default='1h'),
-                                 solar_constant=self.config.toposcale.solar_constant or sg.S0_DEFAULT,
-                                 n_substeps=self.config.toposcale.solar_substeps or 6)
+                                 solar_constant=self.config.toposcale.solar_constant,
+                                 n_substeps=self.config.toposcale.solar_substeps)
 
     def compute_solar_geometry(self, save=None):
         """
@@ -656,7 +657,7 @@ class Topoclass(object):
                 shutil.rmtree(tmp, ignore_errors=True)
 
     def _downscaled_store_name(self):
-        return self.config.outputs.file.zarr_store or 'down.zarr'
+        return self.config.outputs.file.zarr_store
 
     def _climate_store(self):
         """
@@ -664,7 +665,7 @@ class Topoclass(object):
         Otherwise the store is converted from the netcdf files of the climate folder when missing, or when it does
         not cover the project period.
         """
-        name = self.config.climate[self.config.project.climate].zarr_store or 'ERA5.zarr'
+        name = self.config.climate[self.config.project.climate].zarr_store
         store = self.config.climate.path / name
         if store.exists():
             gaps = es.store_gaps(store, self.config.project.start, self.config.project.end)
@@ -694,7 +695,7 @@ class Topoclass(object):
         df = self.toposub.df_centroids
         surface = se.setup(df, self.config.toposcale.surface_effect, self.config.dem.filepath, self.config.dem.epsg)
         wind = wnd.setup(df, self.config.toposcale.wind_downscaling, getattr(self.toposub, 'ds_param', None),
-                         per_cluster=(getattr(self.config.sampling, 'method', None) or 'toposub') == 'toposub',
+                         per_cluster=self.config.sampling.method.lower() in ('toposub', 'cluster', 'clusters'),
                          surface=surface)
         if (surface is not None and surface.get('weight') is not None) or (wind is not None and 'curvature' in wind):
             df.to_pickle(self.config.outputs.path / self.config.outputs.file.df_centroids)
@@ -713,21 +714,21 @@ class Topoclass(object):
             lw_terrain_flag=self.config.toposcale.LW_terrain_contribution,
             precip_lapse_rate_flag=self.config.climate.precip_lapse_rate,
             store_name=self._downscaled_store_name(),
-            precip_lapse_rate_max_factor=self.config.climate.precip_lapse_rate_max_factor or core.PRECIP_LAPSE_MAX_FACTOR,
-            point_block=self.config.toposcale.point_block or 100,
+            precip_lapse_rate_max_factor=self.config.climate.precip_lapse_rate_max_factor,
+            point_block=self.config.toposcale.point_block,
             time_block=self.config.toposcale.time_block,
             surface_effect=surface,
-            shading_substeps=self.config.toposcale.solar_substeps or None,
+            shading_substeps=self.config.toposcale.solar_substeps,
             accumulation_window=self._accumulation_window(),
-            solar_substeps=self.config.toposcale.solar_substeps or 6,
-            solar_method=self.config.dem.solar_position_method or 'nrel_numpy',
-            solar_constant=self.config.toposcale.solar_constant or sg.S0_DEFAULT,
-            direct_diffuse=self.config.toposcale.direct_diffuse or 'empirical',
-            lw_terrain_temperature=self.config.toposcale.LW_terrain_temperature or 'air',
-            diffuse_model=self.config.toposcale.diffuse_model or 'isotropic',
-            terrain_albedo=self.config.toposcale.SW_terrain_albedo or 0.,
+            solar_substeps=self.config.toposcale.solar_substeps,
+            solar_method=self.config.dem.solar_position_method,
+            solar_constant=self.config.toposcale.solar_constant,
+            direct_diffuse=self.config.toposcale.direct_diffuse,
+            lw_terrain_temperature=self.config.toposcale.LW_terrain_temperature,
+            diffuse_model=self.config.toposcale.diffuse_model,
+            terrain_albedo=self.config.toposcale.SW_terrain_albedo,
             wind=wind)
-        n_core = self.config.project.parallelization.setting.multicore.CPU_cores or 1
+        n_core = self.config.project.parallelization.setting.multicore.CPU_cores
         return cda.downscale(n_core=n_core)
 
     def check_physics(self, strict=False, snow_partition_method=None, fname='physics_checks.csv', points=None):
@@ -865,11 +866,8 @@ class Topoclass(object):
         return log_file
 
     def _export_jobs(self):
-        """Processes writing export files: project.parallelization CPU_cores, 1 if not set."""
-        try:
-            return self.config.project.parallelization.setting.multicore.CPU_cores or 1
-        except AttributeError:
-            return 1
+        """Processes writing export files: project.parallelization CPU_cores."""
+        return self.config.project.parallelization.setting.multicore.CPU_cores
 
     def to_cryogrid(self, fname_format='Cryogrid_pt_*.nc', precip_partition='continuous'):
         """

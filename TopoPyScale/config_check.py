@@ -63,8 +63,10 @@ def check_config(config):
     source = (config.get('project') or {}).get('climate') or 'era5'
     messages, reported = [], set()
     climate = config.get('climate') or {}
-    if source not in climate:
-        messages.append(f'project.climate is {source}, but there is no climate.{source} section')
+    others = [k for k, v in climate.items() if isinstance(v, dict) and k != source]
+    if source not in climate and others:
+        messages.append(f'project.climate is {source}, but the climate section has {", ".join(others)}: '
+                        f'not read, the defaults of climate.{source} are used')
     for key in flatten(config):
         parts = key.split('.')
         if parts[0] == 'climate' and len(parts) > 2 and isinstance(climate.get(parts[1]), dict):

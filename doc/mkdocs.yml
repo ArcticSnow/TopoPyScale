@@ -44,6 +44,7 @@ nav:
         - topo_plot: TopoPyScale.topo_plot.md
         - log: TopoPyScale.log.md
         - config_check: TopoPyScale.config_check.md
+        - config_schema: TopoPyScale.config_schema.md
 
 
 theme:

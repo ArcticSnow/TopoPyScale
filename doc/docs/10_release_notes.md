@@ -1,5 +1,21 @@
 # Release notes
 
+## 1.2.0 (in development)
+
+TopoPyScale 1.2 makes a project quicker to set up and to run, without removing any option.
+
+### Highlights
+
+- **Short config.yml**: only `project.start`, `project.end`, `dem.file`, `dem.epsg` and `n_clusters` (or the csv of points) must be given; every other key takes its default. The defaults, types and allowed values of all keys are one table, `config_schema.SCHEMA`, instead of fallbacks spread over the code. `project.cpu_cores` is short for `project.parallelization.setting.multicore.CPU_cores`. See [Defaults, checks and overrides](03_configurationFile.md#defaults-checks-and-overrides).
+- **Pressure levels from the DEM**: without `plevels`, ERA5 is fetched from 1000 hPa up to the first level above the highest DEM cell plus 500 m.
+- **Checked when created**: `Topoclass` checks every value before any download or computation, and lists all the problems at once, with the closest allowed value (`ConfigError`).
+- **Overrides from Python**: `Topoclass('config.yml', overrides={'sampling.toposub.n_clusters': 30})`, or a dictionary instead of a file.
+
+### Upgrading from 1.1
+
+1. A value TopoPyScale cannot use now stops `Topoclass` with a `ConfigError` (for instance `diffuse_model: hay-davies`), where it failed later or was ignored.
+2. A missing `climate.era5` section is no longer reported: its keys take their defaults.
+
 ## 1.1.0
 
 The first release since 0.3.3. Version 1.0.0 was prepared but not published: when upgrading from 0.3, read the notes of 1.0.0 below too, then those of 1.1.0.

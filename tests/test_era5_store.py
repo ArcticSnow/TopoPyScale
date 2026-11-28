@@ -266,15 +266,15 @@ def test_earlier_files_on_a_larger_box_with_more_levels_are_reused(cds, tmp_path
 
 
 def test_topoclass_refuses_a_store_with_gaps(cds, tmp_path):
-    from munch import DefaultMunch
+    from TopoPyScale import config_schema
     from TopoPyScale.topoclass import Topoclass
     cds(fail={'surf_2020-01': 10})
     with pytest.raises(RuntimeError):
         fetch(tmp_path)
     obj = object.__new__(Topoclass)
-    obj.config = DefaultMunch.fromDict({'project': {'climate': 'era5', 'start': pd.Timestamp('2020-01-30'),
-                                                    'end': pd.Timestamp('2020-02-02')},
-                                        'climate': {'path': tmp_path, 'era5': {}}})
+    obj.config = config_schema.complete({'project': {'climate': 'era5', 'start': pd.Timestamp('2020-01-30'),
+                                                     'end': pd.Timestamp('2020-02-02')},
+                                         'climate': {'path': tmp_path, 'era5': {}}})
     with pytest.raises(ValueError, match=r'lacks 48 surf time steps \(from 2020-01-30.*get_era5'):
         obj._climate_store()
     cds()

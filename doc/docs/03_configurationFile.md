@@ -74,7 +74,7 @@ climate:
     accumulation_window: 1h           # (optional) window of the accumulated radiation and precipitation, ending at the time stamp. Default: what the climate store holds (the timestep for ERA5 fetched by TopoPyScale)
 
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
-    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]
+    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
     download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
     realtime: False                   # (optional) CDS only. Set project.end to the last full day available and clean outputs/downscaled/
     data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
@@ -176,11 +176,11 @@ The file `config.yml` is parsed by TopoPyScale at the time the class `topoclass(
 | start       | 2018-10-01            | yes      | %Y-%m-%d        | start date of the downscaling. ERA5 must cover it |
 | end         | 2018-12-31            | yes      | %Y-%m-%d        | end date of the downscaling, included: time steps run up to the last one of that day. ERA5 must cover it |
 | extent      | [60.8, 60.4, 7.1, 7.7] | no      | [latN, latS, lonW, lonE] | lat/lon box in degrees. The ERA5 download adds a 0.4° margin. If the DEM file does not exist, an interactive prompt offers to download one for this box. Default: extent of the DEM |
-| climate     | era5                  | yes      | era5            | source of climate data, the name of the section in `climate`. ERA5 is the only supported dataset at the moment |
+| climate     | era5                  | no       | era5            | source of climate data, the name of the section in `climate`. ERA5 is the only supported dataset at the moment. Default era5 |
 | ***parallelization*** |             |          |                 | |
 | **setting**   |                     |          |                 | |
 | *multicore*   |                     |          |                 | |
-| CPU_cores   | 4                     | yes      | integer         | number of cores for the sky view factor and horizon computation, minibatch k-means clustering, `to_musa()`, the number of threads downscaling blocks of points, and the number of processes writing the per-point exports (`to_fsm()`, `to_cryogrid()`...) |
+| CPU_cores   | 4                     | no       | integer         | (or `project.cpu_cores`) number of cores for the sky view factor and horizon computation, minibatch k-means clustering, `to_musa()`, the number of threads downscaling blocks of points, and the number of processes writing the per-point exports (`to_fsm()`, `to_cryogrid()`...) |
 
 The former keys `parallelization.downscaling_method` and `parallelization.setting.dask` are no longer read.
 
@@ -191,11 +191,11 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | precip_lapse_rate | True               | no       | True, False     | apply the precipitation lapse-rate correction, monthly factors of MicroMet [@listonMicroMet2006]. The factors were derived in the Northern Hemisphere: south of the equator the month is shifted by six (January takes the July factor). Default False |
 | precip_lapse_rate_max_factor | 5       | no       | float > 1       | bound of the precipitation elevation factor (1 + c dz)/(1 - c dz), which otherwise diverges for dz ~ 2.9 km in winter. Default 5 |
 | **era5**          |                    |          |                 | as of now TopoPyScale only supports ERA5 data |
-| path              | inputs/climate/    | yes      | string          | folder of the climate data, relative to the project directory or absolute. With an absolute path (e.g. a shared archive), no `tmp/` folder is created in it |
-| product           | reanalysis         | yes      | reanalysis      | no other product available at the moment |
-| timestep          | 1h                 | yes      | 1h, 3h, 6h      | time step of the download and of the downscaling. Lower case (pandas no longer accepts `1H`; it is converted). With 3h or 6h, the accumulated fields (tp, ssrd, strd) are fetched hourly and stored as their sums over the time step ending at the stamp, so precipitation and radiation are totals and means over the step. An hourly store downscaled at 3h or 6h is summed the same way. A 3h or 6h store fetched by an earlier version holds only the hour ending at each stamp: it is used with a warning (precipitation scaled by the time step), and must be deleted to fetch the sums |
+| path              | inputs/climate/    | no       | string          | folder of the climate data, relative to the project directory or absolute. With an absolute path (e.g. a shared archive), no `tmp/` folder is created in it Default inputs/climate/ |
+| product           | reanalysis         | no       | reanalysis      | no other product available at the moment. Default reanalysis |
+| timestep          | 1h                 | no       | 1h, 3h, 6h      | Default 1h. Time step of the download and of the downscaling. Lower case (pandas no longer accepts `1H`; it is converted). With 3h or 6h, the accumulated fields (tp, ssrd, strd) are fetched hourly and stored as their sums over the time step ending at the stamp, so precipitation and radiation are totals and means over the step. An hourly store downscaled at 3h or 6h is summed the same way. A 3h or 6h store fetched by an earlier version holds only the hour ending at each stamp: it is used with a warning (precipitation scaled by the time step), and must be deleted to fetch the sums |
 | accumulation_window | 1h               | no       | 1h, 3h, 6h, 0h  | window over which radiation is accumulated, ending at the time stamp. The solar geometry is computed at its centre, see [Solar geometry](07_features.md#solar-geometry). Default: the hours the accumulated fields of the climate store cover per time step (store attribute `accumulation_hours`: the timestep for stores fetched by TopoPyScale, 1h for stores built from netCDF files) |
-| plevels           | [700,800,900,1000] | yes      | array           | ERA5 pressure levels to use, in hPa. The lowest pressure level must lie above the highest elevation of the DEM |
+| plevels           | [700,800,900,1000] | no       | array           | ERA5 pressure levels to use, in hPa. The lowest pressure level must lie above the highest elevation of the DEM. Default: the ERA5 levels from 1000 hPa up to the first one above the highest cell of the DEM plus 500 m (standard atmosphere) |
 | download_threads  | 8                  | no       | integer         | number of parallel CDS requests, one month of one stream each. At most 10, the number of requests of a user the CDS runs at a time (more only wait in its queue, and lower the priority of the user). With GDEX: number of processes reading days in parallel, default 4 |
 | data_repository   | cds                | no       | cds, gdex       | where ERA5 is fetched from: `cds` (Copernicus Climate Data Store, default) or `gdex` (NCAR GDEX, best on NCAR systems). Both give the same store. See [Dataset Sources](04_datasetSources.md#from-ncar-gdex) |
 | gdex_root         | /gdex/data/d633000 | no       | path or URL     | `gdex` only: root of GDEX dataset d633000. Default `/gdex/data/d633000` if it exists (NCAR systems), else `https://osdf-director.osg-htc.org/ncar/gdex/d633000` |
@@ -211,14 +211,14 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | path               | C:/GIS/DEMs     | no       | string                   | folder of the DEM file, relative to the project directory or absolute. Default `inputs/dem/` |
 | file               | ASTER_Finse.tif | yes      | `*.tif`                  | filename of the DEM |
 | epsg               | 32632           | yes      | EPSG CRS projection code | EPSG code of the DEM projection. Must be projected (metres). Also the projection of the `x,y` of a list of points |
-| horizon_increments | 10              | yes      | 1-90                     | azimuth step of the horizons, computed at the points along straight rays (see [Horizons](07_features.md#horizons)). The azimuths are the centres of the bins: -175, -165, ..., 175 for 10. Unit: `degree` |
+| horizon_increments | 10              | no       | 1-90                     | azimuth step of the horizons, computed at the points along straight rays (see [Horizons](07_features.md#horizons)). The azimuths are the centres of the bins: -175, -165, ..., 175 for 10. Unit: `degree` Default 10 |
 | solar_position_method | nrel_numpy   | no       | nrel_numpy, or a method of [pvlib](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.solarposition.get_solarposition.html) | sun position algorithm. `nrel_numpy` (default) is vectorized over all points; other pvlib methods are run point by point and may require a specific [installation](01_install.md) |
 
 ### Sampling
 
 | Field               | Example Value                                                                     | Required                                    | Possible Values                         | Description |
 |---------------------|-----------------------------------------------------------------------------------|---------------------------------------------|-----------------------------------------|-------------|
-| method              | toposub                                                                           | yes                                         | toposub, points, grid                   | `toposub`: cluster centroids of the DEM (also `cluster`); `points`: list of points in a `.csv` file (also `point`); `grid`: every pixel of the DEM |
+| method              | toposub                                                                           | no                                          | toposub, points, grid                   | `toposub`: cluster centroids of the DEM (also `cluster`); `points`: list of points in a `.csv` file (also `point`); `grid`: every pixel of the DEM Default toposub |
 | **points**          |                                                                                   |                                             |                                         | |
 | csv_file            | station_list.csv                                                                  | only if method is `points`                  | `*.csv`, `*.txt`                        | `.csv` file of the points, in `inputs/dem/` or an absolute path. Must contain the columns `x,y` in the DEM projection (`dem.epsg`) |
 | name_column         | pt_name                                                                           | no                                          | column names of the csv file            | column with a unique ID of the points (number or string), used to name the downscaled points. Default: row number, zero-padded |
@@ -235,7 +235,7 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 
 | Field                   | Example Value | Required | Possible Values | Description |
 |-------------------------|---------------|----------|-----------------|-------------|
-| interpolation_method    | idw           | yes      | idw, linear     | horizontal interpolation of ERA5 to the points: inverse squared distance weight, or bilinear in latitude/longitude |
+| interpolation_method    | idw           | no       | idw, linear     | horizontal interpolation of ERA5 to the points: inverse squared distance weight, or bilinear in latitude/longitude Default idw |
 | LW_terrain_contribution | True          | no       | True, False     | add the longwave emitted by the surrounding terrain. Default False |
 | LW_terrain_temperature  | air           | no       | air, fixed, float | temperature of the surrounding terrain emitting longwave to the point (with `LW_terrain_contribution`), with emissivity 0.99: `air`, the air temperature at the point; `fixed`, 273.15 K (the value of version 1.0); or a temperature in K. Default air. See [Features](07_features.md#terrain-radiation) |
 | diffuse_model           | isotropic     | no       | isotropic, hay_davies | diffuse shortwave of the sky on slopes. `isotropic`: the grid diffuse scaled by the sky view factor. `hay_davies` (Hay and Davies, 1980): a share of the diffuse equal to the anisotropy index (direct / top of atmosphere) comes from the direction of the sun, projected on the slope and shaded by the terrain as the direct beam; the rest is isotropic. Default isotropic. See [Features](07_features.md#direct-and-diffuse-shortwave) |
@@ -259,10 +259,10 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | **file**      |                    |          |                     | |
 | clean_outputs | True               | no       | True, False         | remove the whole `outputs/` folder when `Topoclass` is created. With `False`, existing DEM parameters, clusters, solar geometry and horizons are loaded instead of recomputed. Default False |
 | clean_FSM     | True               | no       | True, False         | remove the `fsm_sims/` and `ensemble/` folders when `Topoclass` is created. Default False |
-| df_centroids  | df_centroids.pck   | yes      | `*.pck`             | filename of the dataframe of the points/centroids where downscaling takes place. Saved in `outputs/` |
-| ds_param      | ds_param.nc        | yes      | `*.nc`              | filename of the dataset of DEM morphometrics and cluster labels. Saved in `outputs/` |
-| ds_solar      | ds_solar.nc        | yes      | `*.nc`              | filename of the solar geometry of the points. Saved in `outputs/` |
-| da_horizon    | da_horizon.nc      | yes      | `*.nc`              | filename of the horizon angles of the points (`azimuth`, `point_name`). Saved in `outputs/`, recomputed when the points change |
+| df_centroids  | df_centroids.pck   | no       | `*.pck`             | filename of the dataframe of the points/centroids where downscaling takes place. Saved in `outputs/` Default df_centroids.pck |
+| ds_param      | ds_param.nc        | no       | `*.nc`              | filename of the dataset of DEM morphometrics and cluster labels. Saved in `outputs/` Default ds_param.nc |
+| ds_solar      | ds_solar.nc        | no       | `*.nc`              | filename of the solar geometry of the points. Saved in `outputs/` Default ds_solar.nc |
+| da_horizon    | da_horizon.nc      | no       | `*.nc`              | filename of the horizon angles of the points (`azimuth`, `point_name`). Saved in `outputs/`, recomputed when the points change Default da_horizon.nc |
 | zarr_store    | down.zarr          | no       | string              | name of the zarr store of the downscaled timeseries, in `outputs/downscaled/`. Default down.zarr |
 
 The cluster map is written by `mp.toposub.write_landform()` to `outputs/landform.tif`; the former key `outputs.file.landform` is not read.
@@ -302,6 +302,41 @@ TopoPyScale.log.setup(verbose='debug', logfile='run.log')  # more detail, also t
 ```
 
 When `Topoclass` reads `config.yml`, it reports keys it does not read: keys of older versions (see below) with what replaced them, and unknown keys with the closest documented key, since a misspelled key would otherwise be read as empty.
+
+## Defaults, checks and overrides
+
+Only `project.start`, `project.end`, `dem.file`, `dem.epsg` and, for TopoSUB, `sampling.toposub.n_clusters` (for a list of points, `sampling.points.csv_file`) must be given. Every other key takes its default when it is left out or empty, so a short `config.yml` is enough:
+
+```yaml
+project:
+  start: 2018-10-01
+  end: 2018-12-31
+  cpu_cores: 4                  # short for parallelization.setting.multicore.CPU_cores
+dem:
+  file: ASTER_Finse.tif
+  epsg: 32632
+sampling:
+  toposub:
+    n_clusters: 15
+```
+
+The defaults, types and allowed values of all keys are one table, `SCHEMA` in `TopoPyScale/config_schema.py`. `Topoclass` checks the values when it is created, before any download or computation, and lists every problem at once with a hint:
+
+```
+ConfigError: config.yml has values TopoPyScale cannot use:
+  - toposcale.diffuse_model: 'hay-davies' is not one of isotropic, hay_davies (did you mean hay_davies?)
+  - project.end (2018-09-30) is before project.start (2018-10-01)
+```
+
+From Python, the configuration can be a dictionary instead of a file, and `overrides` replaces values without editing `config.yml`, as dotted keys or nested sections:
+
+```python
+from TopoPyScale import topoclass as tc
+mp = tc.Topoclass('config.yml', overrides={'sampling.toposub.n_clusters': 30,
+                                          'toposcale': {'diffuse_model': 'hay_davies'}})
+```
+
+`config_schema.load_config('config.yml')` returns the completed configuration without creating a project.
 
 ## Updating an older `config.yml`
 

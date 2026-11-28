@@ -40,7 +40,7 @@ climate:
     accumulation_window: 1h           # (optional) window of the accumulated radiation and precipitation, ending at the time stamp. Default: what the climate store holds (the timestep for ERA5 fetched by TopoPyScale)
 
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
-    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]
+    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
     download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
     realtime: False                   # (optional) CDS only. Set project.end to the last full day available and clean outputs/downscaled/
     data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
