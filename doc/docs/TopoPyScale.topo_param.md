@@ -15,7 +15,7 @@ The line sweep runs as a numba kernel compiled on first use (engine='numba', the
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L43"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L46"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `convert_epsg_pts`
 
@@ -44,7 +44,7 @@ Simple function to convert a list fo poitn from one projection to another oen us
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L63"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L66"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `get_extent_latlon`
 
@@ -70,7 +70,7 @@ Function to extract DEM extent in Lat/Lon
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L85"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L88"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `extract_pts_param`
 
@@ -97,7 +97,7 @@ Function to sample DEM parameters for a list point. This is used as an alternati
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L148"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L151"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `compute_dem_complexity`
 
@@ -128,7 +128,7 @@ Function to compute topographic complexity index. This index is an arbitray inde
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L176"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L179"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `open_dem`
 
@@ -153,7 +153,7 @@ Function to quickly open a DEM raster using xarray and removing the band dimensi
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L193"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L196"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `compute_dem_param`
 
@@ -163,7 +163,8 @@ compute_dem_param(
     fname='ds_param.nc',
     project_directory=PosixPath('.'),
     output_folder='outputs',
-    n_processes=1
+    n_processes=1,
+    attrs=None
 )
 ```
 
@@ -178,6 +179,7 @@ Function to compute and derive DEM parameters: slope, aspect (gradient_d8), sky 
  - <b>`project_directory`</b> (Path):  project directory 
  - <b>`output_folder`</b> (str):  folder of fname, in project_directory 
  - <b>`n_processes`</b> (int):  number of processes computing the sky view factor 
+ - <b>`attrs`</b> (dict):  global attributes added to a new file (e.g. its provenance) 
 
 
 
@@ -188,7 +190,7 @@ Function to compute and derive DEM parameters: slope, aspect (gradient_d8), sky 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L313"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L317"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `compute_horizon`
 
@@ -227,7 +229,7 @@ Horizon angles of every cell of the DEM (e.g. for maps), with the line sweep of 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L347"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L351"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `gradient_d8`
 
@@ -255,7 +257,7 @@ For a cell e and its neighbours  | a | b | c |  | d | e | f |  | g | h | i | dz/
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L590"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L594"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `horizon_sweep`
 
@@ -284,7 +286,7 @@ Horizon elevation angle [rad] of every cell for one azimuth, by a line sweep (se
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L663"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L667"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `sky_view_factor`
 
@@ -324,7 +326,7 @@ The sky view factor integrates the sky visible above the local horizon, weighted
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L708"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L712"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `horizon_rays`
 
@@ -367,7 +369,7 @@ From each point, a ray is followed in each direction one cell at a time along th
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L804"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_param.py#L808"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `compute_horizon_points`
 
@@ -378,7 +380,8 @@ compute_horizon_points(
     azimuth_inc=10,
     fname='da_horizon.nc',
     output_directory=PosixPath('outputs'),
-    n_threads=1
+    n_threads=1,
+    attrs=None
 )
 ```
 
@@ -394,6 +397,7 @@ Horizon angles of a list of points, along straight rays from each point (see hor
  - <b>`fname`</b> (str):  filename of the netcdf file written in output_directory. None to skip writing 
  - <b>`output_directory`</b> (Path):  output directory 
  - <b>`n_threads`</b> (int):  number of threads 
+ - <b>`attrs`</b> (dict):  attributes added to the horizons (e.g. their provenance) 
 
 
 

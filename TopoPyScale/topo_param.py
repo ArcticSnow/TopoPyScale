@@ -194,7 +194,7 @@ def open_dem(dem_file):
 
 
 def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'), output_folder='outputs',
-                      n_processes=1):
+                      n_processes=1, attrs=None):
     """
     Function to compute and derive DEM parameters: slope, aspect (gradient_d8), sky view factor (sky_view_factor).
     An existing file is loaded as is; it is rewritten only if parameters are missing from it.
@@ -205,6 +205,7 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         project_directory (Path): project directory
         output_folder (str): folder of fname, in project_directory
         n_processes (int): number of processes computing the sky view factor
+        attrs (dict): global attributes added to a new file (e.g. its provenance)
 
     Returns:  
         dataset: x, y, elev, slope, aspect, svf
@@ -292,7 +293,7 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         ds['svf'] = (["y", "x"], svf)
 
     ds.attrs = dict(description="DEM input parameters to TopoSub",
-                   author="TopoPyScale, https://github.com/ArcticSnow/TopoPyScale")
+                   author="TopoPyScale, https://github.com/ArcticSnow/TopoPyScale", **(attrs or {}))
     ds.x.attrs = {'units': 'm'}
     ds.y.attrs = {'units': 'm'}
     ds.elevation.attrs = {'units': 'm'}
@@ -805,7 +806,7 @@ def horizon_rays(elevation, x, y, px, py, azimuths, max_rays=2_000_000, n_thread
 
 
 def compute_horizon_points(dem_file, df_points, azimuth_inc=10, fname='da_horizon.nc',
-                           output_directory=Path('./outputs'), n_threads=1):
+                           output_directory=Path('./outputs'), n_threads=1, attrs=None):
     """
     Horizon angles of a list of points, along straight rays from each point (see horizon_rays).
 
@@ -816,6 +817,7 @@ def compute_horizon_points(dem_file, df_points, azimuth_inc=10, fname='da_horizo
         fname (str): filename of the netcdf file written in output_directory. None to skip writing
         output_directory (Path): output directory
         n_threads (int): number of threads
+        attrs (dict): attributes added to the horizons (e.g. their provenance)
 
     Returns:
         dataarray: horizon angles [rad], (azimuth, point_name), with the point coordinates x, y
@@ -836,7 +838,7 @@ def compute_horizon_points(dem_file, df_points, azimuth_inc=10, fname='da_horizo
                               'y': ('point_name', df_points.y.values.astype(float))},
                       attrs={'long_name': 'Horizon angles', 'units': 'rad',
                              'method': 'straight rays from each point, bilinear interpolation of the DEM',
-                             'azimuth_convention': 'deg, 0 = south, 90 = east, +-180 = north'})
+                             'azimuth_convention': 'deg, 0 = south, 90 = east, +-180 = north', **(attrs or {})})
     da.azimuth.attrs = {'units': 'degree', 'long_name': 'centre of the azimuth bin'}
     if fname is not None:
         da.to_dataset().to_netcdf(Path(output_directory) / fname)

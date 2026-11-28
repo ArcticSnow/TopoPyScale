@@ -58,6 +58,41 @@ my_project/
     └── config.yml
 ```
 
+## Rerunning a project
+
+Running the same script again reuses what is already computed. Each output records what it was made from: the settings of its step, its input files (DEM, mask, groups, csv of points, climate store) and the outputs of the steps before it. A step reuses its output when none of these changed, and recomputes it otherwise; the steps after it follow.
+
+| Change | Recomputed |
+|---|---|
+| `dem.file` content | all steps |
+| `sampling` (method, `n_clusters`, features, mask, groups, points csv) | clusters, horizons, downscaling |
+| `dem.horizon_increments` | horizons, downscaling |
+| `project.start` / `end`, `climate`, `toposcale`, `outputs.variables`, a climate store with other variables, grid or time steps | downscaling |
+| `project.cpu_cores`, `toposcale.point_block` / `time_block`, `physics_checks` | nothing |
+
+`mp.status()` shows the state of each output before running anything:
+
+```python
+mp = tc.Topoclass('config.yml', overrides={'sampling.toposub.n_clusters': 60})
+mp.status()
+#                       file        state                       changes
+# step
+# dem_param      ds_param.nc   up to date
+# sampling  df_centroids.pck  out of date   toposub.n_clusters: 30 -> 60
+# horizons     da_horizon.nc  out of date              follows sampling
+# downscaling      down.zarr  out of date              follows sampling
+```
+
+`mp.update()` changes the configuration of a project already created, for instance in a notebook:
+
+```python
+mp.update({'project.end': '2021-12-31'})        # or mp.update(project={'end': '2021-12-31'})
+mp.compute_dem_param(); mp.extract_topo_param(); mp.compute_horizon()   # reused
+mp.downscale_climate()                                                  # recomputed
+```
+
+The record is stored in the output itself (attribute `topopyscale_provenance`), so it follows the file when it is copied. Outputs written by TopoPyScale 1.1 and earlier have none: the DEM parameters and points are reused with a message (delete them to recompute), the downscaled store is recomputed once. The climate store is compared by its variables, grid and time steps within the project period: after replacing values in place (same layout), delete `outputs/downscaled/down.zarr` to recompute it.
+
 ## Plotting
 
 TopoPyScale incudes a number of plotting tools. Some are wrapped in the `topoclass` object:

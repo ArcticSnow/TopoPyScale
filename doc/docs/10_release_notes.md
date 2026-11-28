@@ -10,11 +10,14 @@ TopoPyScale 1.2 makes a project quicker to set up and to run, without removing a
 - **Pressure levels from the DEM**: without `plevels`, ERA5 is fetched from 1000 hPa up to the first level above the highest DEM cell plus 500 m.
 - **Checked when created**: `Topoclass` checks every value before any download or computation, and lists all the problems at once, with the closest allowed value (`ConfigError`).
 - **Overrides from Python**: `Topoclass('config.yml', overrides={'sampling.toposub.n_clusters': 30})`, or a dictionary instead of a file.
+- **Steps that know when to rerun**: each output records what it was made from (settings, input files and the outputs before it). A step reuses its output when none of these changed, recomputes it otherwise, and the steps after it follow: changing `n_clusters` recomputes the clusters, horizons and downscaling but not the DEM parameters; changing `project.end` recomputes only the downscaling. `mp.status()` shows which outputs are up to date and what changed; `mp.update(...)` changes the configuration of a project in Python. Deleting outputs by hand, or `clean_outputs`, is no longer needed (see [Rerunning a project](02_quickstart.md#rerunning-a-project)).
 
 ### Upgrading from 1.1
 
 1. A value TopoPyScale cannot use now stops `Topoclass` with a `ConfigError` (for instance `diffuse_model: hay-davies`), where it failed later or was ignored.
 2. A missing `climate.era5` section is no longer reported: its keys take their defaults.
+3. **Outputs of 1.1 and earlier** have no record of what they were made from. `ds_param.nc` and `df_centroids.pck` are reused as before, with a message, and `da_horizon.nc` if it holds the same points; delete them to recompute them. The downscaled store is recomputed once (1.1 recomputed it at every run), then reused while nothing changes.
+4. `downscale_climate()` reuses an up-to-date store instead of writing it again, and then does not rerun the physics checks: run `mp.check_physics()` to check it again.
 
 ## 1.1.0
 

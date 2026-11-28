@@ -232,6 +232,20 @@ def apply_overrides(cfg, overrides):
     return cfg
 
 
+def flat_overrides(overrides):
+    """
+    Overrides as dotted keys: {'sampling': {'toposub': {'n_clusters': 30}}} -> {'sampling.toposub.n_clusters': 30}.
+    The values of data keys (config_check.DATA_KEYS) are kept whole.
+    """
+    out = {}
+    for key, value in (overrides or {}).items():
+        if isinstance(value, dict) and key not in config_check.DATA_KEYS and _resolve(key) not in config_check.DATA_KEYS:
+            out.update(flat_overrides({f'{key}.{k}': v for k, v in value.items()}))
+        else:
+            out[_resolve(key)] = value
+    return out
+
+
 def _resolve(key):
     return ALIASES.get(key, key)
 

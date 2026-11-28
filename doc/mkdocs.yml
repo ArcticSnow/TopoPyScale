@@ -45,6 +45,7 @@ nav:
         - log: TopoPyScale.log.md
         - config_check: TopoPyScale.config_check.md
         - config_schema: TopoPyScale.config_schema.md
+        - provenance: TopoPyScale.provenance.md
 
 
 theme:

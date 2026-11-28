@@ -11,6 +11,7 @@ project/
     -> output/
 
 """
+import copy
 import os
 import shutil
 import sys
@@ -27,6 +28,7 @@ from TopoPyScale import fetch_era5 as fe
 from TopoPyScale import era5_store as es
 from TopoPyScale import log as tps_log
 from TopoPyScale import config_schema
+from TopoPyScale import provenance as pv
 from datetime import datetime
 from TopoPyScale import solar_geom as sg
 from TopoPyScale import topo_export as te
@@ -43,6 +45,9 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# toposcale options that change how the downscaling runs, not its results
+_NOT_RESULTS = ('physics_checks', 'save_solar_geometry', 'point_block', 'time_block')
+
 class Topoclass(object):
     """
     A downscaling project: its configuration, and the steps from the DEM and ERA5 to the downscaled points.
@@ -58,20 +63,48 @@ class Topoclass(object):
 
         if not isinstance(config_file, dict) and not Path(config_file).is_file():
             raise FileNotFoundError(f'Config file {config_file} not found (current directory: {os.getcwd()})')
-        self.config, self._config_messages = config_schema.load_config(config_file, overrides)
+        self._config_source = copy.deepcopy(config_file) if isinstance(config_file, dict) else Path(config_file)
+        self._overrides = config_schema.flat_overrides(overrides)
+        self.config, self._config_messages = config_schema.load_config(self._config_source, self._overrides)
+        self._configure(clean=True)
+
+    def update(self, overrides=None, **sections):
+        """
+        Change the configuration of the project. The steps run after it reuse the outputs that the change does not
+        affect, and recompute the others (see status()).
+
+        Args:
+            overrides (dict): values to change, as dotted keys ({'sampling.toposub.n_clusters': 30}) or nested
+                sections
+            **sections: sections to change, e.g. sampling={'toposub': {'n_clusters': 30}}
+
+        Example:
+            mp.update({'project.end': '2021-12-31'})
+            mp.status()          # which outputs the change makes out of date
+            mp.downscale_climate()
+        """
+        self._overrides.update(config_schema.flat_overrides({**(overrides or {}), **sections}))
+        self.config, self._config_messages = config_schema.load_config(self._config_source, self._overrides)
+        self._configure(clean=False)
+        for m in self._config_messages:
+            logger.warning(f'config: {m}')
+
+    def _configure(self, clean):
+        """Paths, folders, logging, DEM, pressure levels and extent of the project, from self.config."""
+        first = not hasattr(self, 'log_file')
         self.config.project.directory = Path(self.config.project.directory or os.getcwd())
 
         self.config.outputs.path = Path(self.config.project.directory, self.config.outputs.directory)
         self.config.outputs.tmp_path = self.config.outputs.path / 'tmp'
         self.config.outputs.downscaled = self.config.outputs.path / 'downscaled'
 
-        if self.config.outputs.file.clean_outputs:
+        if clean and self.config.outputs.file.clean_outputs:
             # remove outputs directory because if results already exist this causes concat of netcdf files
             shutil.rmtree(self.config.outputs.path, ignore_errors=True)
             logger.info('---> Output directory cleaned')
 
         # remove output fsm directory
-        if self.config.outputs.file.clean_FSM:
+        if clean and self.config.outputs.file.clean_FSM:
             for folder in ['fsm_sims', 'ensemble']:
                 path = self.config.project.directory / folder
                 if path.exists():
@@ -100,9 +133,10 @@ class Topoclass(object):
         self.config.outputs.path.mkdir(parents=True, exist_ok=True)
         self.config.outputs.tmp_path.mkdir(parents=True, exist_ok=True)
         self.config.outputs.downscaled.mkdir(parents=True, exist_ok=True)
-        self.log_file = self._setup_logging()
-        for m in self._config_messages:   # once the log is set up
-            logger.warning(f'config: {m}')
+        if first:
+            self.log_file = self._setup_logging()
+            for m in self._config_messages:   # once the log is set up
+                logger.warning(f'config: {m}')
 
         if not self.config.dem.path:
             self.config.dem.path = self.config.project.directory / 'inputs' / 'dem'
@@ -152,6 +186,7 @@ class Topoclass(object):
         self.plot = Plotting()
         self.ds_solar = None
         self.da_horizon = None
+        self.downscaled_pts = None
 
         self.toposub.dem_path = self.config.dem.filepath
         self.toposub.project_directory = self.config.project.directory
@@ -160,7 +195,7 @@ class Topoclass(object):
             self.era5_obj = fe.FetchERA5(config=self.config)
             logger.info("era5 download no longer automatically done in class decalaration - please declare <mp.get_era5()> in run.py file.")
 
-        if self.config.project.climate.lower() == 'ifs_forecast':
+        if self.config.project.climate.lower() == 'ifs_forecast' and first:
             self.get_ifs_forecast()
 
     def load_project(self):
@@ -223,11 +258,154 @@ class Topoclass(object):
             ts.write_landform(self.dem_path, self.ds_param, self.project_directory)
 
     def compute_dem_param(self):
+        """
+        Slope, aspect and sky view factor of the DEM, in outputs/ds_param.nc. An existing file is reused if it was
+        made from the same DEM, and recomputed otherwise (see status()).
+        """
+        fname = self.config.outputs.path / self.config.outputs.file.ds_param
+        expected = self._expected('dem_param')
+        self._reuse(fname, self._saved('dem_param'), expected)
         self.toposub.ds_param = tp.compute_dem_param(self.config.dem.filepath,
                                                      fname=self.config.outputs.file.ds_param,
                                                      project_directory=self.config.project.directory,
                                                      output_folder=self.config.outputs.path,
-                                                     n_processes=self.config.project.parallelization.setting.multicore.CPU_cores)
+                                                     n_processes=self.config.project.parallelization.setting.multicore.CPU_cores,
+                                                     attrs={pv.ATTR: pv.dumps(expected)})
+        self.plot.ds_param = self.toposub.ds_param
+
+    # ------------------------------------------------------------------ provenance of the outputs
+    def _output_path(self, step):
+        c = self.config
+        return {'dem_param': c.outputs.path / c.outputs.file.ds_param,
+                'sampling': c.outputs.path / c.outputs.file.df_centroids,
+                'horizons': c.outputs.path / c.outputs.file.da_horizon,
+                'downscaling': c.outputs.downscaled / self._downscaled_store_name()}[step]
+
+    def _saved(self, step):
+        """Provenance record stored in the output of a step, None if the output or its record is missing."""
+        if step == 'dem_param' and getattr(self.toposub, 'ds_param', None) is not None \
+                and pv.ATTR in self.toposub.ds_param.attrs:
+            return pv.loads(self.toposub.ds_param.attrs[pv.ATTR])
+        path = self._output_path(step)
+        if not path.exists():
+            return None
+        try:
+            if step == 'sampling':
+                return pv.loads(pd.read_pickle(path).attrs.get(pv.ATTR))
+            if step == 'downscaling':
+                return pv.read_zarr_attr(path)
+            if step == 'horizons':
+                with xr.open_dataarray(path, engine='h5netcdf') as da:
+                    return pv.loads(da.attrs.get(pv.ATTR))
+            with xr.open_dataset(path, engine='h5netcdf') as ds:
+                return pv.loads(ds.attrs.get(pv.ATTR))
+        except Exception as e:      # unreadable output: recomputed
+            logger.info(f'     {path.name} unreadable ({type(e).__name__}): its provenance is unknown')
+            return None
+
+    def _expected(self, step):
+        """Provenance record a step would write now, from the config and the current inputs."""
+        c = self.config
+        cores = c.project.parallelization.setting.multicore.CPU_cores
+        if step == 'dem_param':
+            return pv.record(step, {}, {'dem': pv.file_signature(c.dem.filepath)})
+        if step == 'sampling':
+            method = c.sampling.method.lower()
+            settings, inputs = {'method': method, 'epsg': c.dem.epsg}, {'dem_param': pv.signature(self._saved('dem_param'))}
+            if method in ('toposub', 'cluster', 'clusters'):
+                t = c.sampling.toposub
+                settings['toposub'] = {k: t[k] for k in ['clustering_method', 'n_clusters', 'random_seed',
+                                                         'clustering_features']}
+                if str(t.clustering_method).lower() == 'minibatchkmean':
+                    settings['toposub']['batch_cores'] = cores     # the mini-batch size is 256 x cores
+                for k in ['clustering_mask', 'clustering_groups', 'clustering_group_weights']:
+                    if t[k]:
+                        inputs[k] = pv.file_signature(Path(c.project.directory, t[k]))
+            elif method in ('points', 'point'):
+                settings['points'] = {'name_column': c.sampling.points.name_column}
+                inputs['csv'] = pv.file_signature(self._points_csv())
+            return pv.record(step, settings, inputs)
+        df = self.toposub.df_centroids
+        if df is None and self._output_path('sampling').is_file():
+            df = pd.read_pickle(self._output_path('sampling'))
+        if step == 'horizons':
+            return pv.record(step, {'horizon_increments': c.dem.horizon_increments},
+                             {'dem': pv.file_signature(c.dem.filepath),
+                              'points': pv.frame_signature(df, ['point_name', 'x', 'y'])})
+        if step == 'downscaling':
+            src = c.climate[c.project.climate]
+            settings = {'start': pd.Timestamp(c.project.start), 'end': pd.Timestamp(c.project.end), 'epsg': c.dem.epsg,
+                        'climate': {'source': c.project.climate, 'store': src.zarr_store, 'timestep': src.timestep,
+                                    'accumulation_window': src.accumulation_window,
+                                    'precip_lapse_rate': c.climate.precip_lapse_rate,
+                                    'precip_lapse_rate_max_factor': c.climate.precip_lapse_rate_max_factor},
+                        'toposcale': {k: v for k, v in dict(c.toposcale).items() if k not in _NOT_RESULTS},
+                        'variables': c.outputs.variables}
+            store = c.climate.path / src.zarr_store
+            points = pv.signature(self._saved('sampling')) or pv.frame_signature(df, ['point_name', 'x', 'y'])
+            inputs = {'points': points, 'horizons': pv.signature(self._saved('horizons')),
+                      'dem_param': pv.signature(self._saved('dem_param')),
+                      'climate_store': pv.climate_signature(store, c.project.start, c.project.end)}
+            se_cfg = c.toposcale.surface_effect or {}
+            for k in ['coefficients', 'context_dem']:
+                if se_cfg.get(k):
+                    inputs[f'surface_effect_{k}'] = pv.file_signature(Path(c.project.directory, se_cfg[k]))
+            return pv.record(step, settings, inputs)
+        raise ValueError(f'unknown step {step}')
+
+    def _reuse(self, path, saved, expected, reuse_unknown=True):
+        """
+        Whether the output of a step can be reused: True if it holds the same provenance (or none, for outputs of
+        TopoPyScale 1.1 and earlier, if reuse_unknown is true or a function returning true). An output that
+        differs is removed, and False returned.
+        """
+        if not path.exists():
+            return False
+        diff = pv.changes(saved, expected)
+        if diff is None and (reuse_unknown() if callable(reuse_unknown) else reuse_unknown):
+            logger.info(f'---> {path.name}: made by an earlier version (no provenance), reused. Delete it to '
+                        f'recompute')
+            return True
+        if diff == []:
+            logger.info(f'---> {path.name} up to date: reused')
+            return True
+        why = 'no provenance' if diff is None else '; '.join(diff)
+        logger.info(f'---> {path.name} out of date ({why}): recomputing')
+        if path.is_dir():
+            shutil.rmtree(path)
+        else:
+            path.unlink()
+        return False
+
+    def status(self):
+        """
+        State of the outputs of each step: up to date, out of date (with what changed), missing, or made by an
+        earlier version.
+
+        A step after one that is missing or out of date is out of date too: it is recomputed after it, unless the
+        new output of the step before gives it the same inputs.
+
+        Returns:
+            dataframe: one row per step (dem_param, sampling, horizons, downscaling): file, state, changes
+        """
+        rows, stale = [], None
+        for step in ['dem_param', 'sampling', 'horizons', 'downscaling']:
+            path = self._output_path(step)
+            if not path.exists():
+                rows.append((step, path.name, 'missing', ''))
+            else:
+                diff = pv.changes(self._saved(step), self._expected(step))
+                state = 'earlier version' if diff is None else 'up to date' if not diff else 'out of date'
+                if state == 'up to date' and stale:
+                    state, diff = 'out of date', [f'follows {stale}']
+                rows.append((step, path.name, state, '; '.join(diff or [])))
+            if rows[-1][2] in ('missing', 'out of date') and stale is None:
+                stale = step
+        return pd.DataFrame(rows, columns=['step', 'file', 'state', 'changes']).set_index('step')
+
+    def _points_csv(self):
+        f = Path(self.config.sampling.points.csv_file)
+        return f if f.is_absolute() else Path(self.config.project.directory, 'inputs', 'dem', f)
 
     def search_optimum_number_of_clusters(self,
                                           cluster_range=np.arange(100, 1000, 200),
@@ -501,12 +679,14 @@ class Topoclass(object):
 
     def extract_topo_param(self):
         """
-        Function to select which
+        Points of the project (sampling.method): cluster centroids (toposub), points of a csv file (points) or all
+        DEM cells (grid), with their DEM parameters, in outputs/df_centroids.pck. An existing file is reused if it
+        was made with the same sampling settings, DEM parameters and input files, and recomputed otherwise.
         """
-        if (self.config.outputs.path / self.config.outputs.file.df_centroids).is_file():
-            self.toposub.df_centroids = pd.read_pickle(
-                self.config.outputs.path / self.config.outputs.file.df_centroids)
-            logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} exists and loaded')
+        fname = self.config.outputs.path / self.config.outputs.file.df_centroids
+        expected = self._expected('sampling')
+        if self._reuse(fname, self._saved('sampling'), expected):
+            self.toposub.df_centroids = pd.read_pickle(fname)
         else:
             if self.config.sampling.method.lower() in ['points', 'point']:
                 self.extract_pts_param()
@@ -528,9 +708,9 @@ class Topoclass(object):
                 self.config.dem.epsg,
                 4326)
 
-            # Store dataframe to pickle
-            self.toposub.df_centroids.to_pickle(
-                self.config.outputs.path / self.config.outputs.file.df_centroids)
+            # Store dataframe to pickle, with its provenance (pandas keeps DataFrame.attrs in the pickle)
+            self.toposub.df_centroids.attrs[pv.ATTR] = pv.dumps(expected)
+            self.toposub.df_centroids.to_pickle(fname)
             logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} saved')
 
     def _accumulation_window(self, default=None):
@@ -602,27 +782,29 @@ class Topoclass(object):
         """
         Horizon angles of the points (df_centroids), every dem.horizon_increments degrees, along straight rays
         from each point (topo_param.compute_horizon_points). Saved to outputs/da_horizon.nc and as the columns
-        hori_azi_<azimuth> of df_centroids. An existing horizon file is loaded if it holds these points (names and
-        positions), and recomputed otherwise.
+        hori_azi_<azimuth> of df_centroids. An existing horizon file is reused if it was made from the same DEM,
+        points and increment (or, for a file of an earlier version, if it holds these points), and recomputed
+        otherwise.
         """
         df = self.toposub.df_centroids
         if df is None:
             raise ValueError('Horizons are computed at the points: run extract_topo_param() first')
         fname = self.config.outputs.path / self.config.outputs.file.da_horizon
-        da = None
-        if fname.is_file():
-            da = xr.open_dataarray(fname, engine='h5netcdf').load()
-            da.close()
-            if tu.horizon_matches_points(da, df):
-                logger.info(f'---> Horizon file {self.config.outputs.file.da_horizon} exists and loaded')
-            else:
-                logger.info(f'---> Horizon file {self.config.outputs.file.da_horizon} holds other points: recomputing')
-                da = None
-        if da is None:
+        expected = self._expected('horizons')
+
+        def load():
+            with xr.open_dataarray(fname, engine='h5netcdf') as d:
+                return d.load()
+
+        if self._reuse(fname, self._saved('horizons'), expected,
+                       reuse_unknown=lambda: tu.horizon_matches_points(load(), df)):
+            da = load()
+        else:
             da = tp.compute_horizon_points(self.config.dem.filepath, df, self.config.dem.horizon_increments,
                                            fname=self.config.outputs.file.da_horizon,
                                            output_directory=self.config.outputs.path,
-                                           n_threads=self.config.project.parallelization.setting.multicore.CPU_cores)
+                                           n_threads=self.config.project.parallelization.setting.multicore.CPU_cores,
+                                           attrs={pv.ATTR: pv.dumps(expected)})
         self.da_horizon = da
 
         hp = tu.horizon_at_points(da, df)
@@ -635,9 +817,19 @@ class Topoclass(object):
     def downscale_climate(self):
         """
         Downscale the climate forcing to the points, into the zarr store outputs/downscaled/<zarr_store>
-        (topo_scale_zarr.ClimateDownscaler).
+        (topo_scale_zarr.ClimateDownscaler). An existing store is reused if it was made from the same points,
+        horizons, climate store and settings (project period, climate and toposcale sections, outputs.variables),
+        and recomputed otherwise.
         """
+        store = self._output_path('downscaling')
+        self._climate_store()             # converted or rebuilt first: its signature is an input of the step
+        expected = self._expected('downscaling')
+        if self._reuse(store, self._saved('downscaling'), expected, reuse_unknown=False):
+            self.downscaled_pts = tu.open_downscaled_store(store)
+            self.plot.ds_down = self.downscaled_pts
+            return
         self.downscaled_pts = self._downscale_zarr(self.config.outputs.downscaled)
+        pv.write_zarr_attr(store, expected)
         # update plotting class variables
         self.plot.ds_down = self.downscaled_pts
 
