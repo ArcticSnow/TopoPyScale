@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 
+import pandas as pd
 import pytest
 import yaml
 
@@ -153,3 +154,16 @@ def test_set_values_are_read_as_yaml():
     o = cli.overrides_from(args)
     assert o['a.b'] == 3 and o['c'] == ['x', 'y'] and o['d'] is True and o['project.cpu_cores'] == 4
     assert str(o['project.start']) == '2020-01-01'
+
+
+def test_run_uses_a_store_converted_from_netcdf_files(project, case):
+    """Stores of 1.1 built from netcdf files, which get_era5() cannot extend, are used when they cover the period."""
+    from TopoPyScale import fetch_era5 as fe
+    root, cfg = project
+    climate = root / 'inputs' / 'climate'
+    quiet(fe.netcdf_to_zarr, climate / 'yearly', climate / 'ERA5.zarr')
+    status = quiet(new(cfg).run, until='downscaling')
+    assert set(status.state) == {'up to date'}
+    later = str((pd.Timestamp(case.end) + pd.Timedelta('2D')).date())
+    with pytest.raises(ValueError, match='converted from netcdf files'):
+        quiet(new(cfg, **{'project.end': later}).run, until='climate')

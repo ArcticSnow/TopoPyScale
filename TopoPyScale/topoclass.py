@@ -524,10 +524,27 @@ class Topoclass(object):
         return self.status()
 
     def _fetch_climate(self):
-        if self.config.project.climate.lower() == 'era5':
-            self.get_era5()
-        else:
-            logger.info(f'---> climate {self.config.project.climate}: fetched when the project was created')
+        """
+        Climate step of run(): get_era5(), except for a store converted from netcdf files (by TopoPyScale 1.1 and
+        earlier, or by fetch_era5.netcdf_to_zarr), which get_era5() cannot extend: it is used if it covers the
+        project period, rebuilt from the netcdf files of the climate folder if they cover it.
+        """
+        c = self.config
+        if c.project.climate.lower() != 'era5':
+            logger.info(f'---> climate {c.project.climate}: fetched when the project was created')
+            return
+        store = c.climate.path / c.climate[c.project.climate].zarr_store
+        if store.exists() and es.store_gaps(store, c.project.start, c.project.end) is None:
+            self._climate_store()
+            times = pd.DatetimeIndex(xr.open_zarr(str(store)).time.values)
+            end = pd.Timestamp(c.project.end) + pd.Timedelta('1D') - pd.Timedelta('1h')
+            if times.min() > pd.Timestamp(c.project.start) or times.max() < end:
+                raise ValueError(f'{store.name} was converted from netcdf files and covers {times.min()} to '
+                                 f'{times.max()}, not the project period. Delete it: get_era5() then fetches the '
+                                 f'period (importing the netcdf files of {c.climate.path.name}/ it finds)')
+            logger.info(f'---> {store.name} (converted from netcdf files) covers the project period: not fetched')
+            return
+        self.get_era5()
 
     def _remove_outputs(self, steps):
         """Remove the outputs of steps, so that they are recomputed."""

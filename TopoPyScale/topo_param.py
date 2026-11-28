@@ -243,7 +243,6 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
             raise ValueError(f'ERROR: No DEM or dataset available')
 
     var_in = list(ds.variables.keys())
-    logger.info('\n---> Extracting DEM parameters (slope, aspect, svf)')
     dx = ds.x.diff('x').median().values
     dy = ds.y.diff('y').median().values
     
@@ -276,6 +275,7 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         ds.close()
         logger.info(f'---> {fname} holds all DEM parameters: loaded')
         return xr.load_dataset(file_ds)
+    logger.info('---> Computing the DEM parameters (slope, aspect, svf)')
 
     if ('slope' not in var_in) or ('aspect' not in var_in):
         logger.info('Computing slope and aspect ...')
