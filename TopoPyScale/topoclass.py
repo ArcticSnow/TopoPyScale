@@ -56,6 +56,11 @@ class Topoclass(object):
     """
     A downscaling project: its configuration, and the steps from the DEM and ERA5 to the downscaled points.
 
+    run() runs the steps (get_era5, compute_dem_param, extract_topo_param, compute_horizon, downscale_climate,
+    export), each reusing its output when up to date (status()). Their outputs are mp.terrain (DEM parameters),
+    mp.points (points or cluster centroids), mp.horizons and mp.downscaled, read from the outputs folder when first
+    used.
+
     Args:
         config_file (str, Path or dict): config.yml, or the configuration as a dictionary
         overrides (dict): values replacing those of the config, as dotted keys ({'sampling.toposub.n_clusters': 30})
@@ -150,109 +155,183 @@ class Topoclass(object):
         self.config.dem.path.mkdir(parents=True, exist_ok=True)
 
         self.config.dem.filepath = self.config.dem.path / self.config.dem.file
-        if not self.config.dem.filepath.exists():
+        if not self.config.dem.filepath.exists() and not self.config.project.extent:
+            raise ValueError(f'DEM {self.config.dem.filepath} not found, and no project.extent to download one: '
+                             f'give extent as [latN, latS, lonW, lonE]')
+        # extent and pressure levels from the DEM now if it is there; a missing DEM is downloaded by the first step
+        # that needs it, so that creating a project (topopyscale check, status) downloads nothing
+        self._dem_ready = False
+        if self.config.dem.filepath.exists():
+            self._prepare_dem()
 
-            if self.config.project.extent:
-                self.config.project.extent = dict(zip(['latN', 'latS', 'lonW', 'lonE'], self.config.project.extent))
-            else:
-                raise ValueError(f'DEM {self.config.dem.filepath} not found, and no project.extent to download '
-                                 f'one: give extent as [latN, latS, lonW, lonE]')
-
-            fd.fetch_dem(str(self.config.dem.path), self.config.project.extent, self.config.dem.epsg, self.config.dem.file)
-        else:
-            logger.info('\n---> DEM file found')
-
-        clim = self.config.climate[self.config.project.climate]
-        if not clim.plevels:
-            clim.plevels, zmax = config_schema.plevels_for_dem(self.config.dem.filepath)
-            logger.info(f'---> {self.config.project.climate}.plevels not set: {min(clim.plevels)} to '
-                        f'{max(clim.plevels)} hPa ({len(clim.plevels)} levels), above the highest DEM cell '
-                        f'({zmax:.0f} m)')
-
-        if self.config.project.extent:
-            extent_NSWE = self.config.project.extent
-            self.config.project.extent = dict(zip(['latN', 'latS', 'lonW', 'lonE'], extent_NSWE))
-        else:
-            # little routine extracting lat/lon extent from DEM
-            self.config.project.extent = tp.get_extent_latlon(self.config.dem.filepath, self.config.dem.epsg)
-
-        logger.info(self.config.project.extent)
-        logger.info('Project lat/lon extent:\n')
-        logger.info('\t------------------------------')
-        logger.info('\t|        North:{}          |\n\t|West:{}          East:{}|\n\t|        South:{}          |'.format(
-            np.round(self.config.project.extent.get('latN'), 1),
-            np.round(self.config.project.extent.get('lonW'), 1),
-            np.round(self.config.project.extent.get('lonE'), 1),
-            np.round(self.config.project.extent.get('latS'), 1)))
-        logger.info('\t------------------------------')
-
-        self.toposub = self.Toposub()
-        self.plot = Plotting()
+        # outputs of the steps, loaded from the outputs folder when first read (see _get)
+        self._state = {}
+        self.toposub = self.Toposub(self)
+        self.plot = Plotting(self)
         self.ds_solar = None
-        self.da_horizon = None
-        self.downscaled_pts = None
-
-        self.toposub.dem_path = self.config.dem.filepath
-        self.toposub.project_directory = self.config.project.directory
 
         if self.config.project.climate.lower() == 'era5':
             self.era5_obj = fe.FetchERA5(config=self.config)
             logger.info("era5 download no longer automatically done in class decalaration - please declare <mp.get_era5()> in run.py file.")
 
         if self.config.project.climate.lower() == 'ifs_forecast' and first:
+            self._prepare_dem()
             self.get_ifs_forecast()
 
+    def _prepare_dem(self):
+        """
+        Download the DEM if missing (from project.extent), then set the pressure levels from it when
+        climate.<source>.plevels is not given, and project.extent from it when not given. Done once, by the steps
+        that need them, so that creating a project does not download anything.
+        """
+        if self._dem_ready:
+            return
+        c = self.config
+        names = ['latN', 'latS', 'lonW', 'lonE']
+        if c.project.extent and not isinstance(c.project.extent, dict):
+            c.project.extent = dict(zip(names, c.project.extent))
+        if not c.dem.filepath.exists():
+            logger.info(f'---> DEM {c.dem.file} not found: downloading it for the extent {c.project.extent}')
+            fd.fetch_dem(str(c.dem.path), c.project.extent, c.dem.epsg, c.dem.file)
+        clim = c.climate[c.project.climate]
+        if not clim.plevels:
+            clim.plevels, zmax = config_schema.plevels_for_dem(c.dem.filepath)
+            logger.info(f'---> {c.project.climate}.plevels not set: {min(clim.plevels)} to {max(clim.plevels)} hPa '
+                        f'({len(clim.plevels)} levels), above the highest DEM cell ({zmax:.0f} m)')
+        if not c.project.extent:
+            c.project.extent = tp.get_extent_latlon(c.dem.filepath, c.dem.epsg)
+        e = c.project.extent
+        logger.info(f'---> Project extent: N {np.round(e.get("latN"), 2)}, S {np.round(e.get("latS"), 2)}, '
+                    f'W {np.round(e.get("lonW"), 2)}, E {np.round(e.get("lonE"), 2)}')
+        self._dem_ready = True
+
+    # ------------------------------------------------------------------ outputs of the steps
+    def _get(self, step):
+        """
+        Output of a step: in memory, or read from the outputs folder the first time (with a warning if it is out of
+        date). None if the step has not run.
+        """
+        state = self.__dict__.setdefault('_state', {})
+        if state.get(step) is None and getattr(self, 'config', None) is not None and self.config.outputs.path:
+            path = self._output_path(step)
+            if path.exists():
+                state[step] = self._read_output(step, path)
+                self._warn_if_out_of_date(step, path)
+        return state.get(step)
+
+    def _set(self, step, value):
+        self.__dict__.setdefault('_state', {})[step] = value
+
+    @staticmethod
+    def _read_output(step, path):
+        if step == 'dem_param':
+            return xr.open_dataset(path)
+        if step == 'sampling':
+            return pd.read_pickle(path)
+        if step == 'horizons':
+            with xr.open_dataarray(path, engine='h5netcdf') as da:
+                return da.load()
+        return tu.open_downscaled_store(path)
+
+    def _warn_if_out_of_date(self, step, path):
+        try:
+            diff = pv.changes(self._saved(step), self._expected(step))
+        except Exception:           # the warning is a convenience: never fail a read on it
+            return
+        if diff:
+            logger.warning(f'{path.name} is out of date ({"; ".join(diff)}): mp.run() recomputes it')
+
+    @property
+    def terrain(self):
+        """DEM parameters (outputs/ds_param.nc): elevation, slope, aspect, svf, and the cluster maps."""
+        return self._get('dem_param')
+
+    @terrain.setter
+    def terrain(self, value):
+        self._set('dem_param', value)
+
+    @property
+    def points(self):
+        """Points of the project (outputs/df_centroids.pck): cluster centroids, points of a csv, or DEM cells."""
+        return self._get('sampling')
+
+    @points.setter
+    def points(self, value):
+        self._set('sampling', value)
+
+    @property
+    def horizons(self):
+        """Horizon angles of the points (outputs/da_horizon.nc), (azimuth, point_name), in radians."""
+        return self._get('horizons')
+
+    @horizons.setter
+    def horizons(self, value):
+        self._set('horizons', value)
+
+    @property
+    def downscaled(self):
+        """Downscaled points (outputs/downscaled/down.zarr), (point_name, time), opened lazily."""
+        return self._get('downscaling')
+
+    @downscaled.setter
+    def downscaled(self, value):
+        self._set('downscaling', value)
+
+    # names of earlier versions
+    da_horizon = horizons
+    downscaled_pts = downscaled
+
     def load_project(self):
-        '''
-        Function to load pre-existing TopoPyScale project saved in files
-        '''
-        if (self.config.outputs.path / self.config.outputs.file.df_centroids).is_file():
-            self.toposub.df_centroids = pd.read_pickle(
-                self.config.outputs.path / self.config.outputs.file.df_centroids)
-            logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} exists and loaded')
-        else:
-            logger.warning(f'Centroid file {self.config.outputs.file.df_centroids} not found')
-
-        if (self.config.outputs.path / self.config.outputs.file.ds_param).is_file():
-            self.toposub.ds_param = xr.open_dataset(
-                self.config.outputs.path / self.config.outputs.file.ds_param)
-            self.plot.ds_param = self.toposub.ds_param
-            logger.info(f'---> DEM parameter file {self.config.outputs.file.ds_param} exists and loaded')
-        else:
-            logger.warning(f'DEM parameter file {self.config.outputs.file.ds_param} not found')
-
-        if (self.config.outputs.path / self.config.outputs.file.ds_solar).is_file():
-            self.ds_solar = xr.open_dataset(
-                self.config.outputs.path / self.config.outputs.file.ds_solar)
-            logger.info(f'---> Solar file {self.config.outputs.file.ds_solar} exists and loaded')
-
-        if (self.config.outputs.path / self.config.outputs.file.da_horizon).is_file():
-            self.da_horizon = xr.open_dataarray(
-                self.config.outputs.path / self.config.outputs.file.da_horizon)
-            logger.info(f'---> Horizon file {self.config.outputs.file.da_horizon} exists and loaded')
-        else:
-            logger.warning(f'Horizon file {self.config.outputs.file.da_horizon} not found')
-
-        store = self.config.outputs.downscaled / self._downscaled_store_name()
-        if store.exists():
-            self.downscaled_pts = tu.open_downscaled_store(store)
-            self.plot.ds_down = self.downscaled_pts
-            logger.info(f'---> Downscaled points {store.name} exists and loaded')
-        else:
-            logger.warning(f'Downscaled points {store.name} not found')
+        """
+        Read the outputs of a project already run: DEM parameters, points, horizons, downscaled points (and the
+        solar geometry if saved). They are also read when first used (mp.terrain, mp.points, mp.horizons,
+        mp.downscaled), so this is only needed to read them all at once.
+        """
+        for step, name in [('dem_param', 'DEM parameters'), ('sampling', 'points'), ('horizons', 'horizons'),
+                           ('downscaling', 'downscaled points')]:
+            if self._get(step) is None:
+                logger.warning(f'{self._output_path(step).name} not found: no {name}')
+            else:
+                logger.info(f'---> {self._output_path(step).name} loaded')
+        solar = self.config.outputs.path / self.config.outputs.file.ds_solar
+        if solar.is_file():
+            self.ds_solar = xr.open_dataset(solar)
+            logger.info(f'---> Solar file {solar.name} loaded')
 
     class Toposub:
         """
-        Sub-Class to initialize variables to store TopoSub variables
+        DEM parameters and points of a project (mp.toposub.ds_param, mp.toposub.df_centroids), with plots of the
+        clusters. The data are those of the project: mp.toposub.ds_param is mp.terrain, mp.toposub.df_centroids is
+        mp.points.
         """
 
-        def __init__(self):
-            self.dem_path = None
-            self.project_directory = None
-            self.ds_param = None
-            self.df_centroids = None
+        def __init__(self, project=None):
+            self._project = project
+            self._own = {}
             self.kmeans_obj = None
             self.scaler = None
+
+        def _value(self, name, step):
+            return self._own.get(name) if self._project is None else self._project._get(step)
+
+        def _store(self, name, step, value):
+            if self._project is None:
+                self._own[name] = value
+            else:
+                self._project._set(step, value)
+
+        ds_param = property(lambda self: self._value('ds_param', 'dem_param'),
+                            lambda self, v: self._store('ds_param', 'dem_param', v))
+        df_centroids = property(lambda self: self._value('df_centroids', 'sampling'),
+                                lambda self, v: self._store('df_centroids', 'sampling', v))
+
+        @property
+        def dem_path(self):
+            return None if self._project is None else self._project.config.dem.filepath
+
+        @property
+        def project_directory(self):
+            return None if self._project is None else self._project.config.project.directory
 
         def plot_clusters_map(self, var='cluster_labels', cmap=plt.cm.hsv, figsize=(14, 10)):
             ts.plot_center_clusters(self.dem_path, self.ds_param, self.df_centroids, var=var, cmap=cmap,
@@ -266,16 +345,17 @@ class Topoclass(object):
         Slope, aspect and sky view factor of the DEM, in outputs/ds_param.nc. An existing file is reused if it was
         made from the same DEM, and recomputed otherwise (see status()).
         """
+        self._prepare_dem()
         fname = self.config.outputs.path / self.config.outputs.file.ds_param
         expected = self._expected('dem_param')
         self._reuse(fname, self._saved('dem_param'), expected)
+        self._set('dem_param', None)
         self.toposub.ds_param = tp.compute_dem_param(self.config.dem.filepath,
                                                      fname=self.config.outputs.file.ds_param,
                                                      project_directory=self.config.project.directory,
                                                      output_folder=self.config.outputs.path,
                                                      n_processes=self.config.project.parallelization.setting.multicore.CPU_cores,
                                                      attrs={pv.ATTR: pv.dumps(expected)})
-        self.plot.ds_param = self.toposub.ds_param
 
     # ------------------------------------------------------------------ provenance of the outputs
     def _output_path(self, step):
@@ -287,9 +367,9 @@ class Topoclass(object):
 
     def _saved(self, step):
         """Provenance record stored in the output of a step, None if the output or its record is missing."""
-        if step == 'dem_param' and getattr(self.toposub, 'ds_param', None) is not None \
-                and pv.ATTR in self.toposub.ds_param.attrs:
-            return pv.loads(self.toposub.ds_param.attrs[pv.ATTR])
+        ds = self.__dict__.get('_state', {}).get('dem_param')     # in memory, without reading it
+        if step == 'dem_param' and ds is not None and pv.ATTR in ds.attrs:
+            return pv.loads(ds.attrs[pv.ATTR])
         path = self._output_path(step)
         if not path.exists():
             return None
@@ -329,7 +409,7 @@ class Topoclass(object):
                 settings['points'] = {'name_column': c.sampling.points.name_column}
                 inputs['csv'] = pv.file_signature(self._points_csv())
             return pv.record(step, settings, inputs)
-        df = self.toposub.df_centroids
+        df = self.__dict__.get('_state', {}).get('sampling')
         if df is None and self._output_path('sampling').is_file():
             df = pd.read_pickle(self._output_path('sampling'))
         if step == 'horizons':
@@ -527,18 +607,10 @@ class Topoclass(object):
         return out
 
     def _load_for_exports(self):
-        """The points, DEM parameters and downscaled store, from the outputs if not in memory."""
-        if self.toposub.df_centroids is None and self._output_path('sampling').is_file():
-            self.toposub.df_centroids = pd.read_pickle(self._output_path('sampling'))
-        if self.toposub.ds_param is None and self._output_path('dem_param').is_file():
-            self.toposub.ds_param = xr.open_dataset(self._output_path('dem_param'))
-            self.plot.ds_param = self.toposub.ds_param
-        if self.downscaled_pts is None:
-            store = self._output_path('downscaling')
-            if not store.exists():
-                raise ValueError(f'No downscaled points in {store}: run downscale_climate() first')
-            self.downscaled_pts = tu.open_downscaled_store(store)
-            self.plot.ds_down = self.downscaled_pts
+        """The exports read the downscaled points (and the points and DEM parameters), loaded when first used."""
+        if self.downscaled is None:
+            raise ValueError(f'No downscaled points in {self._output_path("downscaling")}: run downscale_climate() '
+                             f'first')
 
     def _points_csv(self):
         f = Path(self.config.sampling.points.csv_file)
@@ -811,8 +883,6 @@ class Topoclass(object):
         fname = self.config.outputs.path / self.config.outputs.file.ds_param
         te.to_netcdf(self.toposub.ds_param, fname=fname)
 
-        # update plotting class variable
-        self.plot.ds_param = self.toposub.ds_param
 
     def extract_topo_param(self):
         """
@@ -923,6 +993,7 @@ class Topoclass(object):
         points and increment (or, for a file of an earlier version, if it holds these points), and recomputed
         otherwise.
         """
+        self._prepare_dem()
         df = self.toposub.df_centroids
         if df is None:
             raise ValueError('Horizons are computed at the points: run extract_topo_param() first')
@@ -958,17 +1029,15 @@ class Topoclass(object):
         horizons, climate store and settings (project period, climate and toposcale sections, outputs.variables),
         and recomputed otherwise.
         """
+        self._prepare_dem()
         store = self._output_path('downscaling')
         self._climate_store()             # converted or rebuilt first: its signature is an input of the step
         expected = self._expected('downscaling')
         if self._reuse(store, self._saved('downscaling'), expected, reuse_unknown=False):
             self.downscaled_pts = tu.open_downscaled_store(store)
-            self.plot.ds_down = self.downscaled_pts
             return
         self.downscaled_pts = self._downscale_zarr(self.config.outputs.downscaled)
         pv.write_zarr_attr(store, expected)
-        # update plotting class variables
-        self.plot.ds_down = self.downscaled_pts
 
         # remove tmp directories
         if self.config.clean_up.rm_tmp_dirs:
@@ -1092,7 +1161,8 @@ class Topoclass(object):
         return report
 
     def get_era5(self):
-        # to maintain backward compatibility and simplicity of use.
+        """Fetch the ERA5 of the project period and extent into the climate store (only what is missing)."""
+        self._prepare_dem()
         self.era5_obj.go_fetch(surf_plev='all')
 
 
@@ -1102,6 +1172,7 @@ class Topoclass(object):
         TODO:
         - merge monthly data into one file (cdo?)- this creates massive slow down!
         """
+        self._prepare_dem()
         lonW = self.config.project.extent.get('lonW') - 0.4
         lonE = self.config.project.extent.get('lonE') + 0.4
         latN = self.config.project.extent.get('latN') + 0.4
@@ -1365,12 +1436,27 @@ class Topoclass(object):
 
 class Plotting:
     '''
-    Sub-Class with plotting functions for topoclass object
+    Maps of a project (mp.plot): its DEM parameters (ds_param, mp.terrain) and downscaled points (ds_down,
+    mp.downscaled), read from the project.
     '''
 
-    def __int__(self):
-        self.ds_param = None
-        self.ds_down = None
+    def __init__(self, project=None, ds_param=None, ds_down=None):
+        self._project = project
+        self._own = {'ds_param': ds_param, 'ds_down': ds_down}
+
+    def _value(self, name, step):
+        return self._own[name] if self._project is None else self._project._get(step)
+
+    def _store(self, name, step, value):
+        if self._project is None:
+            self._own[name] = value
+        else:
+            self._project._set(step, value)
+
+    ds_param = property(lambda self: self._value('ds_param', 'dem_param'),
+                        lambda self, v: self._store('ds_param', 'dem_param', v))
+    ds_down = property(lambda self: self._value('ds_down', 'downscaling'),
+                       lambda self, v: self._store('ds_down', 'downscaling', v))
 
     def map_variable(self,
                      var='t',

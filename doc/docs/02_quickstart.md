@@ -26,6 +26,17 @@ mp.downscaled_pts            # the downscaled points (xarray dataset, from outpu
 
 The exports written after the downscaling are those of `outputs.exports` in `config.yml`, e.g. `exports: [netcdf, fsm]` (netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa; see [Outputs](05_outputs.md)). `mp.export('cryogrid', precip_partition='continuous')` writes one with other options.
 
+### The outputs in Python
+
+| Attribute | Output | File |
+|---|---|---|
+| `mp.terrain` | DEM parameters (elevation, slope, aspect, svf) and cluster maps | `outputs/ds_param.nc` |
+| `mp.points` | points or cluster centroids, with their parameters and horizons | `outputs/df_centroids.pck` |
+| `mp.horizons` | horizon angles of the points | `outputs/da_horizon.nc` |
+| `mp.downscaled` | downscaled points, `(point_name, time)` | `outputs/downscaled/down.zarr` |
+
+Each is read from its file the first time it is used, so a project run earlier (by `topopyscale run`, say) can be explored without running anything: `tc.Topoclass('config.yml').downscaled`. A file that is out of date is read with a warning. The names of earlier versions still work: `mp.toposub.ds_param` is `mp.terrain`, `mp.toposub.df_centroids` is `mp.points`, `mp.da_horizon` is `mp.horizons`, `mp.downscaled_pts` is `mp.downscaled`, and the maps of `mp.plot` use them.
+
 ### The steps one by one
 
 `mp.run()` calls these methods, which can be called one by one, to look at the result of each step or to call them with other options:
