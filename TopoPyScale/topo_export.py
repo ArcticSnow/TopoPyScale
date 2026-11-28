@@ -1833,3 +1833,67 @@ def to_geotop(ds, fname_format='geotop_pt_*.txt', n_jobs=1):
     fnames = point_file_names(fname_format, ds.sizes['point_name'], n_digits)
     return export_points(ds, ['t', 'p', 'q', 'ws', 'wd', 'SW', 'LW', 'tp'], _write_geotop, fnames, n_jobs=n_jobs,
                          label='GEOtop files')
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# Registry of the exports of a project (config: outputs.exports, Topoclass.export())
+# ---------------------------------------------------------------------------------------------------------------
+def _surfex(mp, **kw):
+    kw.setdefault('year_start', pd.Timestamp(mp.config.project.start).year)
+    kw.setdefault('year_end', pd.Timestamp(mp.config.project.end).year)
+    return mp.to_surfex(**kw)
+
+
+def _fsm2oshd(mp, **kw):
+    if 'ds_tvt' not in kw:
+        raise ValueError('export fsm2oshd needs ds_tvt, the transmissivity of the canopy: a number, a dataset or '
+                         "'svf_for' (see topo_export.to_fsm2oshd)")
+    return to_fsm2oshd(mp, **kw)
+
+
+def _tc(mp, fname_format='TC_pt_*.txt', **kw):
+    return to_TC(mp.downscaled_pts, fname_format=mp.config.outputs.path / fname_format, n_jobs=mp._export_jobs(),
+                 **kw)
+
+
+EXPORTS = {
+    'netcdf': (lambda mp, **kw: mp.to_netcdf(**kw), 'all points in one compressed netcdf file (output.nc)'),
+    'fsm': (lambda mp, **kw: mp.to_fsm(**kw), 'FSM text forcing, one file per point (FSM_pt_*.txt)'),
+    'fsm2oshd': (_fsm2oshd, 'FSM2oshd forcing and namelists, one per point; needs ds_tvt'),
+    'cryogrid': (lambda mp, **kw: mp.to_cryogrid(**kw), 'CryoGrid netcdf forcing, one file per point'),
+    'crocus': (lambda mp, **kw: mp.to_crocus(**kw), 'CROCUS netcdf forcing, one file per point'),
+    'surfex': (_surfex, 'SURFEX netcdf forcing, one file per year (years of the project period by default)'),
+    'snowmodel': (lambda mp, **kw: mp.to_snowmodel(**kw), 'SnowModel/MicroMet station files, one per point'),
+    'snowpack': (lambda mp, **kw: mp.to_snowpack(**kw), 'SNOWPACK SMET files, one per point'),
+    'geotop': (lambda mp, **kw: mp.to_geotop(**kw), 'GEOtop meteo files, one per point'),
+    'tc': (_tc, 'T&C text forcing, one file per point'),
+    'musa': (lambda mp, **kw: mp.to_musa(**kw), 'MuSA forcing, on the DEM grid (layout grid) or per point'),
+}
+
+
+def parse_exports(value):
+    """
+    The exports of outputs.exports as (name, options) pairs.
+
+    Args:
+        value: None, a name ('fsm'), or a list of names and {name: {option: value}} items, e.g.
+            ['netcdf', {'fsm': {'fname_format': 'FSM_*.txt'}}]
+
+    Returns:
+        list: (name, options) pairs, names in lower case
+    """
+    if value in (None, '', [], {}):
+        return []
+    items = [value] if isinstance(value, (str, dict)) else list(value)
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            out.append((item.lower(), {}))
+        elif isinstance(item, dict):
+            for name, options in item.items():
+                if options is not None and not isinstance(options, dict):
+                    raise ValueError(f'outputs.exports: the options of {name} must be a mapping, got {options!r}')
+                out.append((str(name).lower(), dict(options or {})))
+        else:
+            raise ValueError(f'outputs.exports: {item!r} is not an export name or a {{name: options}} mapping')
+    return out

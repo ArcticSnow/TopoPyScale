@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 REFERENCE = Path(__file__).with_name('config_reference.yml')
 # values that are data (lists, dictionaries of data), not settings
-DATA_KEYS = {'project.extent', 'project.authors', 'sampling.toposub.clustering_features'}
+DATA_KEYS = {'project.extent', 'project.authors', 'sampling.toposub.clustering_features', 'outputs.exports'}
 OLD_KEYS = {
     'project.parallelization.downscaling_method': 'not read: downscaling runs CPU_cores threads over blocks of points',
     'project.parallelization.setting.dask': 'not read: downscaling runs CPU_cores threads over blocks of points',

@@ -24,16 +24,6 @@ def quiet(fun, *args, **kwargs):
         return fun(*args, **kwargs)
 
 
-def write_dem(path, x0, y0, bump=0.):
-    from rasterio.transform import from_origin
-    ny, nx, dx = 24, 30, 50.
-    i, j = np.mgrid[0:ny, 0:nx]
-    dem = 1500 + 300 * np.exp(-((i - 10) ** 2 + (j - 18) ** 2) / 60.) + 4 * np.sin(j / 3.) + bump * (i > 12)
-    with rasterio.open(path, 'w', driver='GTiff', height=ny, width=nx, count=1, dtype='float32',
-                       crs=f'EPSG:{syn.EPSG}', transform=from_origin(x0 - nx * dx / 2, y0 + ny * dx / 2, dx, dx)) as d:
-        d.write(dem.astype('float32'), 1)
-
-
 @pytest.fixture(scope='module')
 def case():
     return syn.make_era5(start='2020-06-18', n_days=2)
@@ -41,15 +31,7 @@ def case():
 
 @pytest.fixture
 def project(case, tmp_path):
-    (tmp_path / 'inputs' / 'dem').mkdir(parents=True)
-    write_dem(tmp_path / 'inputs' / 'dem' / 'dem.tif', case.x0, case.y0)
-    syn.write_era5_netcdf(case, tmp_path / 'inputs' / 'climate' / 'yearly', n_parts=1)
-    cfg = {'project': {'directory': str(tmp_path), 'start': case.start, 'end': case.end, 'climate': 'era5',
-                       'verbose': False, 'log_file': False},
-           'climate': {'era5': {'plevels': [700, 850, 1000]}},
-           'dem': {'file': 'dem.tif', 'epsg': syn.EPSG, 'horizon_increments': 45},
-           'sampling': {'toposub': {'n_clusters': 4, 'clustering_method': 'kmean'}}}
-    return tmp_path, cfg
+    return tmp_path, syn.write_project(case, tmp_path)
 
 
 def new(cfg, **overrides):
@@ -135,7 +117,7 @@ def test_options_that_do_not_change_results_keep_the_outputs(project):
 def test_a_new_dem_recomputes_everything(project, case):
     root, cfg = project
     run(new(cfg))
-    write_dem(root / 'inputs' / 'dem' / 'dem.tif', case.x0, case.y0, bump=20.)
+    syn.write_dem(root / 'inputs' / 'dem' / 'dem.tif', case.x0, case.y0, bump=20.)
     st = new(cfg).status()
     assert st.loc['dem_param', 'changes'] == 'input dem changed'
     assert (st.state == 'out of date').all()

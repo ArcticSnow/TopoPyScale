@@ -2,10 +2,33 @@
 
 ## Basic usage
 
-1. Setup your Python environment
-2. Create your project directory
-3. Configure the file `config.yml` to fit your problem (see [`config.yml`](./03_configurationFile.md) for an example)
-4. Run TopoPyScale
+From a terminal, in three commands:
+
+```bash
+# a project folder with a short config.yml, the DEM copied to inputs/dem/
+topopyscale init my_project --dem my_dem.tif --start 2020-10-01 --end 2021-09-30 --clusters 50 --cores 4
+cd my_project
+topopyscale check        # checks config.yml, shows what is set and the state of the outputs
+topopyscale run          # ERA5, DEM parameters, clusters, horizons, downscaling and exports
+```
+
+`topopyscale run` reuses what is up to date (see [Rerunning a project](#rerunning-a-project)): after editing `config.yml`, run it again. Options: `--until sampling` stops after a step (to look at the clusters first), `--from horizons` recomputes a step and those after it, `--start`/`--end` change the period, `--cores` the CPU cores, and `--set key=value` any value of the config (`--set sampling.toposub.n_clusters=80`). `python -m TopoPyScale` is the same command.
+
+The same in Python:
+
+```python
+from TopoPyScale import topoclass as tc
+
+mp = tc.Topoclass('config.yml')
+mp.run()                     # mp.run(until='sampling'), mp.run(rerun_from='horizons')
+mp.downscaled_pts            # the downscaled points (xarray dataset, from outputs/downscaled/down.zarr)
+```
+
+The exports written after the downscaling are those of `outputs.exports` in `config.yml`, e.g. `exports: [netcdf, fsm]` (netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa; see [Outputs](05_outputs.md)). `mp.export('cryogrid', precip_partition='continuous')` writes one with other options.
+
+### The steps one by one
+
+`mp.run()` calls these methods, which can be called one by one, to look at the result of each step or to call them with other options:
 
 ```python
 import pandas as pd

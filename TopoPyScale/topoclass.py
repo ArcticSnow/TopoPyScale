@@ -12,6 +12,7 @@ project/
 
 """
 import copy
+import json
 import os
 import shutil
 import sys
@@ -47,6 +48,9 @@ logger = logging.getLogger(__name__)
 
 # toposcale options that change how the downscaling runs, not its results
 _NOT_RESULTS = ('physics_checks', 'save_solar_geometry', 'point_block', 'time_block')
+# steps of Topoclass.run(), in order
+STEPS = ('climate', 'dem_param', 'sampling', 'horizons', 'downscaling', 'exports')
+_EXPORT_RECORDS = 'exports.json'
 
 class Topoclass(object):
     """
@@ -402,6 +406,139 @@ class Topoclass(object):
             if rows[-1][2] in ('missing', 'out of date') and stale is None:
                 stale = step
         return pd.DataFrame(rows, columns=['step', 'file', 'state', 'changes']).set_index('step')
+
+    # ------------------------------------------------------------------ whole workflow
+    def run(self, until='exports', rerun_from=None):
+        """
+        Run the steps of the project in order: climate (get_era5), dem_param, sampling, horizons, downscaling and
+        exports (outputs.exports). Each step reuses its output when it is up to date (see status()), so running
+        again after a change recomputes only what the change affects.
+
+        Args:
+            until (str): last step to run. Default: exports
+            rerun_from (str): recompute this step and the steps after it even if they are up to date
+
+        Returns:
+            dataframe: status() after the run
+
+        Example:
+            mp = Topoclass('config.yml')
+            mp.run()                         # or, from a terminal: topopyscale run
+            mp.run(until='sampling')         # look at the clusters before downscaling
+        """
+        for name, value in [('until', until), ('rerun_from', rerun_from)]:
+            if value is not None and value not in STEPS:
+                raise ValueError(f'{name}: {value!r} is not a step ({", ".join(STEPS)})')
+        if rerun_from == 'climate':
+            raise ValueError('rerun_from: the climate store is not recomputed; get_era5() fetches what is missing. '
+                             'Delete the store to fetch it again')
+        steps = STEPS[:STEPS.index(until) + 1]
+        if rerun_from:
+            self._remove_outputs(STEPS[STEPS.index(rerun_from):])
+        actions = {'climate': self._fetch_climate, 'dem_param': self.compute_dem_param,
+                   'sampling': self.extract_topo_param, 'horizons': self.compute_horizon,
+                   'downscaling': self.downscale_climate, 'exports': self.export}
+        for step in steps:
+            logger.info(f'===== {step}')
+            actions[step]()
+        return self.status()
+
+    def _fetch_climate(self):
+        if self.config.project.climate.lower() == 'era5':
+            self.get_era5()
+        else:
+            logger.info(f'---> climate {self.config.project.climate}: fetched when the project was created')
+
+    def _remove_outputs(self, steps):
+        """Remove the outputs of steps, so that they are recomputed."""
+        for step in steps:
+            if step == 'climate':
+                continue
+            if step == 'exports':
+                (self.config.outputs.path / _EXPORT_RECORDS).unlink(missing_ok=True)
+                continue
+            path = self._output_path(step)
+            if path.is_dir():
+                shutil.rmtree(path)
+            elif path.exists():
+                path.unlink()
+            logger.info(f'---> {path.name} removed: {step} is recomputed')
+        if 'dem_param' in steps:
+            self.toposub.ds_param = None
+        if 'sampling' in steps:
+            self.toposub.df_centroids = None
+
+    # ------------------------------------------------------------------ exports
+    def export(self, name=None, force=False, **options):
+        """
+        Write exports of the downscaled points: one export (name, with the options of its to_*() method), or those of
+        outputs.exports. An export is skipped when the files it wrote are there and were made from the same
+        downscaled store with the same options (records in outputs/exports.json).
+
+        Args:
+            name (str): export to write (see topo_export.EXPORTS). Default: those of outputs.exports
+            force (bool): write even if up to date
+            **options: options of the export given by name
+
+        Example:
+            mp.export('cryogrid', precip_partition='continuous')
+        """
+        exports = [(name.lower(), options)] if name else te.parse_exports(self.config.outputs.exports)
+        if name and name.lower() not in te.EXPORTS:
+            raise ValueError(f'export {name!r} is not one of {", ".join(te.EXPORTS)}')
+        if not exports:
+            logger.info('---> No exports (outputs.exports)')
+            return
+        self._load_for_exports()
+        records_file = self.config.outputs.path / _EXPORT_RECORDS
+        try:
+            records = json.loads(records_file.read_text()) if records_file.is_file() else {}
+        except ValueError:
+            records = {}
+        down = pv.signature(self._saved('downscaling'))
+        for ename, opts in exports:
+            # an export given twice, with other options, is recorded once per options
+            key = ename if [e for e, _ in exports].count(ename) == 1 else f'{ename}:{pv.dumps(opts)}'
+            expected = pv.record('export', {'name': ename, 'options': opts}, {'downscaling': down})
+            saved = records.get(key, {})
+            files = [self.config.outputs.path / f for f in saved.get('files', [])]
+            if not force and down and saved.get('record') == expected and files and all(f.exists() for f in files):
+                logger.info(f'---> export {ename} up to date: {len(files)} files kept')
+                continue
+            before = self._output_files()
+            logger.info(f'---> export {ename}')
+            te.EXPORTS[ename][0](self, **opts)
+            after = self._output_files()
+            written = sorted(str(f.relative_to(self.config.outputs.path)) for f, t in after.items()
+                             if before.get(f) != t)
+            records[key] = {'record': expected, 'files': written}
+            records_file.write_text(json.dumps(records, indent=1))
+
+    def _output_files(self):
+        """Files of the outputs folder (except the downscaled store, logs and tmp) and their modification times."""
+        root = self.config.outputs.path
+        skip = {root / 'downscaled', root / 'logs', root / 'tmp'}
+        out = {}
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if Path(dirpath, d) not in skip]
+            for f in filenames:
+                f = Path(dirpath, f)
+                out[f] = f.stat().st_mtime_ns
+        return out
+
+    def _load_for_exports(self):
+        """The points, DEM parameters and downscaled store, from the outputs if not in memory."""
+        if self.toposub.df_centroids is None and self._output_path('sampling').is_file():
+            self.toposub.df_centroids = pd.read_pickle(self._output_path('sampling'))
+        if self.toposub.ds_param is None and self._output_path('dem_param').is_file():
+            self.toposub.ds_param = xr.open_dataset(self._output_path('dem_param'))
+            self.plot.ds_param = self.toposub.ds_param
+        if self.downscaled_pts is None:
+            store = self._output_path('downscaling')
+            if not store.exists():
+                raise ValueError(f'No downscaled points in {store}: run downscale_climate() first')
+            self.downscaled_pts = tu.open_downscaled_store(store)
+            self.plot.ds_down = self.downscaled_pts
 
     def _points_csv(self):
         f = Path(self.config.sampling.points.csv_file)

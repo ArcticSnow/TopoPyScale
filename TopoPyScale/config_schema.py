@@ -130,6 +130,7 @@ SCHEMA = {
     # outputs
     'outputs.directory': Key('outputs', PATH),
     'outputs.variables': Key('all', (str, list, tuple)),
+    'outputs.exports': Key([], (str, list, tuple, dict)),
     'outputs.file.clean_outputs': Key(False, (bool,)),
     'outputs.file.clean_FSM': Key(False, (bool,)),
     'outputs.file.df_centroids': Key('df_centroids.pck', (str,)),
@@ -320,6 +321,24 @@ def _check(cfg):
     store = _get(cfg, 'outputs.file.zarr_store')
     if isinstance(store, str) and not store.endswith('.zarr'):
         problems.append(f'outputs.file.zarr_store: {store!r} must end with .zarr')
+    problems += _check_exports(_get(cfg, 'outputs.exports'))
+    return problems
+
+
+def _check_exports(value):
+    from TopoPyScale import topo_export as te
+    items = value if isinstance(value, (list, tuple)) else [value]
+    exports, problems = [], []
+    for item in items:
+        try:
+            exports += te.parse_exports(item)
+        except ValueError as e:
+            problems.append(str(e))
+    for name, _ in exports:
+        if name not in te.EXPORTS:
+            close = difflib.get_close_matches(name, te.EXPORTS, n=1)
+            hint = f' (did you mean {close[0]}?)' if close else ''
+            problems.append(f'outputs.exports: {name!r} is not one of {", ".join(te.EXPORTS)}{hint}')
     return problems
 
 
