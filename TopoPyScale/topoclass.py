@@ -442,23 +442,33 @@ class Topoclass(object):
         if not split_clustering:
             # drop cluster_group
             df_param = df_param.drop(columns=['cluster_group'])
-        else:
-            logger.info(f'-----> Created in total {i_clusters} clusters in {len(groups)} groups.')
 
-        # logic to add variables not used as clustering predictors into df_centroids
-        feature_list = self.config.sampling.toposub.clustering_features.keys()
-        flist = list(feature_list)
-        flist.append('cluster_labels')
-        if len(df_param.columns) > len(flist):
-            tmp = df_param.groupby('cluster_labels').mean()
-            if 'aspect' in tmp.columns:
-                # aspect is an angle in [0, 2pi) with 0 = south: use the circular mean. An arithmetic mean gives ~pi
-                # (north-facing) for south-facing clusters made of pixels on both sides of due south.
-                circ = pd.DataFrame({'s': np.sin(df_param.aspect), 'c': np.cos(df_param.aspect),
-                                     'cluster_labels': df_param.cluster_labels}).groupby('cluster_labels').mean()
-                tmp['aspect'] = np.mod(np.arctan2(circ.s, circ.c), 2 * np.pi)
-            for var in df_param.drop(flist, axis=1).columns:
-                self.toposub.df_centroids[var] = tmp[var]
+        # clusters without pixels represent no terrain: k-means can leave some empty (MiniBatchKMeans with many
+        # clusters for the pixels, a group with fewer pixels than its share of clusters). They are dropped and the
+        # labels renumbered 0..n-1, so that each point is the centroid of the pixels mapped to it
+        used = np.sort(df_param['cluster_labels'].dropna().unique()).astype(int)
+        n_empty = len(self.toposub.df_centroids) - used.size
+        if n_empty:
+            logger.warning(f'---> {n_empty} of {len(self.toposub.df_centroids)} clusters have no pixel (fewer '
+                           f'distinct terrain types than clusters): dropped, {used.size} points remain')
+        self.toposub.df_centroids = self.toposub.df_centroids.loc[used].reset_index(drop=True)
+        df_param['cluster_labels'] = df_param['cluster_labels'].map(pd.Series(np.arange(used.size), index=used))
+        if split_clustering:
+            logger.info(f'-----> Created in total {used.size} clusters in {len(groups)} groups.')
+
+        # variables not used as clustering predictors: means of the pixels of each cluster
+        flist = list(self.config.sampling.toposub.clustering_features.keys()) + ['cluster_labels']
+        tmp = df_param.groupby('cluster_labels').mean()
+        tmp.index = tmp.index.astype(int)
+        if 'aspect' in tmp.columns:
+            # aspect is an angle in [0, 2pi) with 0 = south: use the circular mean. An arithmetic mean gives ~pi
+            # (north-facing) for south-facing clusters made of pixels on both sides of due south.
+            circ = pd.DataFrame({'s': np.sin(df_param.aspect), 'c': np.cos(df_param.aspect),
+                                 'cluster_labels': df_param.cluster_labels}).groupby('cluster_labels').mean()
+            circ.index = circ.index.astype(int)
+            tmp['aspect'] = np.mod(np.arctan2(circ.s, circ.c), 2 * np.pi)
+        for var in df_param.drop(columns=[c for c in flist if c in df_param.columns]).columns:
+            self.toposub.df_centroids[var] = tmp[var]
         self.toposub.df_centroids['cluster_labels'] = tmp.index.values.astype(int)
         n_digits = len(str(self.toposub.df_centroids.cluster_labels.max()))
         self.toposub.df_centroids['point_name'] = self.toposub.df_centroids.cluster_labels.astype(int).astype(str).str.zfill(n_digits)

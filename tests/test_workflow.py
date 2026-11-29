@@ -91,6 +91,30 @@ def test_cluster_maps_whatever_the_dimension_order(dem_project):
     np.testing.assert_array_equal(maps[0], maps[1])
 
 
+def test_clusters_without_pixels_are_dropped(dem_project, monkeypatch):
+    """k-means can leave clusters empty (MiniBatchKMeans with many clusters on a small DEM): no point for them."""
+    from TopoPyScale import topo_sub as ts
+    ds = quiet(tp.compute_dem_param, dem_project / 'dem.tif', project_directory=dem_project)
+    full = cluster(dem_project, ds.copy()).df_centroids
+    original = ts.kmeans_clustering
+
+    def with_empty_clusters(df_scaled, **kwargs):
+        centres, model, labels = original(df_scaled, **kwargs)
+        # labels 1 and 3 empty: their pixels moved to 0 and 2, their centres kept, as k-means leaves them
+        return centres, model, np.where(np.isin(labels, [1, 3]), labels - 1, labels)
+
+    monkeypatch.setattr(ts, 'kmeans_clustering', with_empty_clusters)
+    sub = cluster(dem_project, ds.copy())
+    cent = sub.df_centroids
+    assert list(cent.index) == [0, 1, 2, 3] and list(cent.cluster_labels) == [0, 1, 2, 3]
+    assert list(cent.point_name) == ['0', '1', '2', '3'] and list(cent.point_ind) == [0, 1, 2, 3]
+    # the centres of the clusters with pixels (0, 2, 4, 5), renumbered 0 to 3
+    for col in ['x', 'y', 'elevation']:
+        np.testing.assert_allclose(cent[col].values, full[col].values[[0, 2, 4, 5]])
+    names = sub.ds_param.transpose('y', 'x').point_name.values
+    assert set(np.unique(names)) - {'-9999'} == {'0', '1', '2', '3'}
+
+
 def six_hourly_point(n=12):
     t = pd.date_range('2020-01-01', periods=n, freq='6h')
     ones = np.ones((1, n))
