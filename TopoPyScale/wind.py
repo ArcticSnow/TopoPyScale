@@ -47,6 +47,7 @@ Config:
         curvature_length: 500       # eta [m]
 """
 import numpy as np
+import pandas as pd
 import logging
 
 logger = logging.getLogger(__name__)
@@ -219,6 +220,54 @@ def nearest_index(coords, values):
     return c.size - 1 - i if desc else i
 
 
+def _matcher(keys, values):
+    """Row of keys holding each of values, -1 for values not in keys (keys unique)."""
+    order = np.argsort(keys, kind='stable')
+    ordered = keys[order]
+    pos = np.clip(np.searchsorted(ordered, values), 0, len(keys) - 1)
+    return np.where(ordered[pos] == values, order[pos], -1)
+
+
+def _cluster_codes(ds_param, df):
+    """
+    Function rows -> the row of df of the cells of these rows of the DEM (flattened), -1 for cells of no point.
+    The cells are matched by their integer index (ds_param.point_ind and df.point_ind, as Topoclass writes them),
+    which is about 10 times quicker than by their names; by point_name when there is no such index, or when it does
+    not give the same rows as the names on rows spread over the DEM.
+    """
+    names = np.asarray(df.point_name.astype(str).to_numpy(), dtype=str)
+    labels = ds_param.point_name.transpose('y', 'x')
+
+    def by_name(rows):
+        return _matcher(names, np.asarray(labels.isel(y=rows).values).astype(str).ravel())
+
+    if 'point_ind' not in ds_param or 'point_ind' not in df:
+        return by_name
+    ind = pd.to_numeric(df.point_ind, errors='coerce').to_numpy(dtype=float)
+    if not np.isfinite(ind).all() or len(np.unique(ind)) != len(ind):
+        return by_name
+    ind = ind.astype(np.int64)
+    cells = ds_param.point_ind.transpose('y', 'x')
+    # indices 0..n-1 (Topoclass): a lookup table
+    table = None
+    if ind.min() >= 0 and ind.max() < 4 * len(ind) + 1024:
+        table = np.full(ind.max() + 1, -1, dtype=np.int64)
+        table[ind] = np.arange(len(ind))
+
+    def by_index(rows):
+        lab = np.asarray(cells.isel(y=rows).values).ravel()
+        if lab.dtype.kind == 'f':
+            lab = np.where(np.isfinite(lab), lab, -1)
+        lab = lab.astype(np.int64)
+        if table is None:
+            return _matcher(ind, lab)
+        inside = (lab >= 0) & (lab < table.size)
+        return np.where(inside, table[np.where(inside, lab, 0)], -1)
+
+    check = np.unique(np.linspace(0, cells.sizes['y'] - 1, 16).astype(int))
+    return by_index if np.array_equal(by_index(check), by_name(check)) else by_name
+
+
 def terrain_at_points(ds_param, df, per_cluster, halo, kernel, block_cells=None):
     """
     Terrain parameters of the DEM at the points, reading the DEM by blocks of rows: the mean over the cells of each
@@ -240,10 +289,7 @@ def terrain_at_points(ds_param, df, per_cluster, halo, kernel, block_cells=None)
     fill = _blockwise_nan(z, 'mean')
     clusters = per_cluster and 'point_name' in ds_param
     if clusters:
-        labels = ds_param.point_name.transpose('y', 'x')
-        names = np.asarray(df.point_name.astype(str).to_numpy(), dtype=str)
-        order = np.argsort(names, kind='stable')
-        ordered = names[order]
+        codes = _cluster_codes(ds_param, df)
         sums, counts = {}, {}
     else:
         iy, ix = nearest_index(ds_param.y.values, df.y.values), nearest_index(ds_param.x.values, df.x.values)
@@ -259,18 +305,16 @@ def terrain_at_points(ds_param, df, per_cluster, halo, kernel, block_cells=None)
         out = {k: np.where(valid, v, np.nan) for k, v in kernel(p).items()}
         del p
         if clusters:
-            lab = np.asarray(labels.isel(y=slice(r0, r1)).values).astype(str).ravel()
-            pos = np.clip(np.searchsorted(ordered, lab), 0, len(names) - 1)
-            known = ordered[pos] == lab
-            code = order[pos]
+            code = codes(slice(r0, r1))
+            known = code >= 0
         for k, v in out.items():
             if valid.any():
                 largest[k] = max(largest.get(k, 0.), float(np.nanmax(np.abs(v))))
             if clusters:
                 v = v.ravel()
                 w = known & np.isfinite(v)
-                sums[k] = sums.get(k, 0.) + np.bincount(code[w], weights=v[w], minlength=len(names))
-                counts[k] = counts.get(k, 0) + np.bincount(code[w], minlength=len(names))
+                sums[k] = sums.get(k, 0.) + np.bincount(code[w], weights=v[w], minlength=len(df))
+                counts[k] = counts.get(k, 0) + np.bincount(code[w], minlength=len(df))
             else:
                 inside = (iy >= r0) & (iy < r1)
                 at.setdefault(k, np.full(len(df), np.nan))[inside] = v[iy[inside] - r0, ix[inside]]

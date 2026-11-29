@@ -302,3 +302,30 @@ def test_nearest_index_is_argmin():
         values = np.r_[rng.uniform(-50, 350, 200), coords + 15., coords]
         np.testing.assert_array_equal(wnd.nearest_index(coords, values),
                                       np.abs(coords[:, None] - values[None, :]).argmin(axis=0))
+
+
+def test_clusters_matched_by_index_or_by_name():
+    ds = rough_dem()
+    names = np.array(['a', 'b', 'c', 'd'])
+    ind = (ds.point_name == 'b') * 1 + (ds.point_name == 'c') * 2 + (ds.point_name == 'd') * 3
+    ds['point_ind'] = ind.where(ds.point_name != 'a', 7)               # cluster a has index 7
+    df = pd.DataFrame({'point_name': names, 'point_ind': [7, 1, 2, 3], 'x': 0., 'y': 0.})
+    by_name = wnd._cluster_codes(ds.drop_vars('point_ind'), df)(slice(None))
+    np.testing.assert_array_equal(wnd._cluster_codes(ds, df)(slice(None)), by_name)
+    # the index is used when it matches the names; a stale index (another numbering) falls back to the names
+    kernel = lambda p: {'z': p[17:-17, 17:-17]}      # noqa: E731
+    ref, _ = wnd.terrain_at_points(ds.drop_vars('point_ind'), df, True, 17, kernel, block_cells=200)
+    for d in (ds, ds.assign(point_ind=(ds.point_ind + 1) % 8)):
+        out, _ = wnd.terrain_at_points(d, df, True, 17, kernel, block_cells=200)
+        np.testing.assert_allclose(out['z'], ref['z'], rtol=1e-12)
+    codes = wnd._cluster_codes(ds.assign(point_ind=(ds.point_ind + 1) % 8), df)
+    assert codes.__name__ == 'by_name' and wnd._cluster_codes(ds, df).__name__ == 'by_index'
+    masked = ds.assign(point_ind=ds.point_ind.where(ds.point_name != 'd', -9999),
+                       point_name=ds.point_name.where(ds.point_name != 'd', '-9999'))
+    code = wnd._cluster_codes(masked, df)(slice(None))
+    assert wnd._cluster_codes(masked, df).__name__ == 'by_index' and (code == -1).sum() == (ds.point_name == 'd').sum()
+    # indices far from 0..n-1: matched without a lookup table
+    far = ds.assign(point_ind=ds.point_ind + 10 ** 9)
+    far_df = df.assign(point_ind=df.point_ind + 10 ** 9)
+    assert wnd._cluster_codes(far, far_df).__name__ == 'by_index'
+    np.testing.assert_array_equal(wnd._cluster_codes(far, far_df)(slice(None)), by_name)
