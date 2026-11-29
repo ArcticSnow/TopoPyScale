@@ -26,6 +26,36 @@ mp.downscaled_pts            # the downscaled points (xarray dataset, from outpu
 
 The exports written after the downscaling are those of `outputs.exports` in `config.yml`, e.g. `exports: [netcdf, fsm]` (netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa; see [Outputs](05_outputs.md)). `mp.export('cryogrid', precip_partition='continuous')` writes one with other options.
 
+### Interactive setup
+
+`topopyscale init my_project` without `--dem`, `--start` and `--end` asks for them in the terminal, one at a time, then for the sampling, the target variables and the exports, and offers the advanced options by group (climate data, clustering, radiation, wind, surface effect, downscaling, files). With `-i`, it asks every key, also those given on the command line, which are the defaults of the questions. It needs nothing but a terminal, so it works over SSH on a server as on a laptop:
+
+```text
+$ topopyscale init my_project
+== Project
+DEM (GeoTIFF; a path, copied to inputs/dem/) []: ~/data/dem_30m.tif
+EPSG code of the DEM [32632]:
+first day (YYYY-MM-DD) []: 2020-10-01
+last day (YYYY-MM-DD) []: 2021-09-30
+CPU cores [8]: 4
+== Sampling
+method [toposub]:
+number of clusters [50]: 80
+== Outputs
+target variables (all, or a list such as t, tp, SW) [all]: t, tp, SW, LW
+exports (none, or a list such as netcdf, fsm) [none]: fsm
+  what they take:
+    downscaled: t, q, p, tp, ws, LW, SW
+    added for the fsm export: q, p, ws
+    ...
+Change advanced options (climate data, radiation, wind, surface effect...)? [y/N]:
+my_project/config.yml written. Next: topopyscale check my_project/config.yml, then topopyscale run my_project/config.yml
+```
+
+Each answer is checked when it is given (a date, a number within its bounds, one of the allowed values), Enter keeps the value in brackets and `?` shows the help of a key. Keys that depend on each other (`wind_downscaling.terrain: helbig` needs `surface_blend`) are checked at the end, and asked again. The `config.yml` written holds the keys that differ from their defaults, each with its help as a comment.
+
+The [config builder](13_config_builder.md) of the documentation does the same in a browser, with what the target variables take updated as you choose them. `python doc/make_config_builder.py --standalone config_builder.html` writes it as one HTML file, to open offline. Both are generated from the code (the keys of `config_schema.SCHEMA`, their help in `config_reference.yml`), so they cannot disagree with `topopyscale check`.
+
 ### Downscaling some variables only
 
 `outputs.variables` lists the target variables of a project, all of them by default. TopoPyScale works out what they take and does only that:
@@ -142,6 +172,35 @@ mp.downscale_climate()                                                  # only t
 ```
 
 The record is stored in the output itself (attribute `topopyscale_provenance`), so it follows the file when it is copied. Outputs written by TopoPyScale 1.1 and earlier have none: the DEM parameters and points are reused with a message (delete them to recompute), the downscaled store is recomputed once.
+
+### Reproducing a run
+
+Each record also holds the software that made the output: the TopoPyScale version, its git commit when it was installed from git or runs from a clone (with its branch, and its local changes if any), Python, the platform and the versions of the main packages (numpy, pandas, xarray, scipy, numba, zarr, dask, scikit-learn, pvlib, rasterio, pyproj, netCDF4, h5netcdf, cdsapi). It is not compared: an output made by another version of a package is reused. `mp.status()` and `topopyscale status` show it in the column `made with`, e.g. `1.2.0 (3f2a9c1)`.
+
+Each time a step writes its output, `outputs/reproduce.yml` gathers what is needed to make the outputs again:
+
+```yaml
+# How the outputs of this project were made, to make them again (written by TopoPyScale, updated at each step).
+# 1. Install the TopoPyScale given in topopyscale_environment.install
+# 2. topopyscale run outputs/reproduce.yml
+topopyscale_environment:
+  topopyscale: 1.2.0
+  commit: 3f2a9c1e...
+  dirty: false
+  url: https://github.com/ArcticSnow/TopoPyScale
+  install: pip install "TopoPyScale @ git+https://github.com/ArcticSnow/TopoPyScale@3f2a9c1e..."
+  python: 3.13.1
+  platform: Linux-6.8.0-x86_64-with-glibc2.39
+  packages: {numpy: 2.3.1, pandas: 2.3.0, xarray: 2025.7.1, ...}
+  steps:
+    dem_param: {made: '2026-11-29T16:02:11', topopyscale: 1.2.0 (3f2a9c1)}
+    ...
+project:
+  start: 2020-10-01
+  ...                 # every key of the configuration with the value used
+```
+
+The rest of the file is the complete configuration: every key with the value used, the defaults and the values TopoPyScale works out (pressure levels, extent of the DEM) included, so a later version with other defaults runs the same workflow. It is itself a `config.yml`: install the TopoPyScale it gives (`install`; `pip install "TopoPyScale==1.2.0"` for a release), then `topopyscale run outputs/reproduce.yml`. When the TopoPyScale running differs from the one recorded, or the outputs were made with local changes that are not in any commit, `Topoclass` and `topopyscale check` say so, with the command installing the one recorded. Values given in Python, such as an array for `SW_terrain_albedo`, cannot be written to the file: `notes` lists them.
 
 ### Downscaling over time
 

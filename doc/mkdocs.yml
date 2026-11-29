@@ -8,6 +8,7 @@ nav:
     - Installation: 01_install.md
     - Quick Start: 02_quickstart.md
     - Project Configuration: 03_configurationFile.md
+    - Config builder: 13_config_builder.md
     - Datasets: 04_datasetSources.md
     - Outputs: 05_outputs.md
     - Examples: 06_examples.md
@@ -46,6 +47,9 @@ nav:
         - config_check: TopoPyScale.config_check.md
         - config_schema: TopoPyScale.config_schema.md
         - provenance: TopoPyScale.provenance.md
+        - reproduce: TopoPyScale.reproduce.md
+        - config_ui: TopoPyScale.config_ui.md
+        - config_wizard: TopoPyScale.config_wizard.md
         - variables: TopoPyScale.variables.md
         - cli: TopoPyScale.cli.md
 

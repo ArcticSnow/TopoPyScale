@@ -1,3 +1,5 @@
+`topopyscale init` writes a short `config.yml`, asking for its keys in the terminal if they are not given on the command line, and the [config builder](13_config_builder.md) writes one in the browser (see [Interactive setup](02_quickstart.md#interactive-setup)). The outputs of a project come with `outputs/reproduce.yml`, the complete configuration used and the software that ran it (see [Reproducing a run](02_quickstart.md#reproducing-a-run)).
+
 ## Project Organisation
 
 To run a TopoPyScale project, you need to have the following file structure:

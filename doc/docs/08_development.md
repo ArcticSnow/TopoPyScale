@@ -64,6 +64,16 @@ def fsm_nlst(nconfig, metfile, nave):
     print('my_func')
 ```
 
+### Update the config builder
+
+The [config builder](13_config_builder.md) reads `doc/docs/config_builder/data.js`, written from the code (the keys of `config_schema.SCHEMA`, their help in `config_reference.yml`, the groups of `config_ui.py`, the variables and exports). After changing any of these, or the version:
+
+```bash
+python doc/make_config_builder.py
+```
+
+`tests/test_config_builder.py` fails when `data.js` is out of date, and runs the script of the page with node to compare its dependency table, checks and `config.yml` with those of the Python code (skipped without node).
+
 ### Update the API documentation
 
 Run this command from the TopoPyScale virtual environment with correct paths:

@@ -1,11 +1,12 @@
 """
 Command line of TopoPyScale.
 
-    topopyscale init [FOLDER] --dem DEM --start DATE --end DATE [--epsg N] [--clusters N | --points CSV]
+    topopyscale init [FOLDER] [--dem DEM --start DATE --end DATE] [--epsg N] [--clusters N | --points CSV] [-i]
     topopyscale check [CONFIG] [--set KEY=VALUE ...]
     topopyscale status [CONFIG] [--set KEY=VALUE ...]
     topopyscale run [CONFIG] [--until STEP] [--from STEP] [--start DATE] [--end DATE] [--cores N] [--set KEY=VALUE ...]
 
+init asks in the terminal for what is not given (and for everything, with the advanced options, with -i).
 CONFIG defaults to ./config.yml. The project folder is the folder of CONFIG, unless project.directory is set. --set takes dotted keys of config.yml, with values read as YAML
 (--set sampling.toposub.n_clusters=60 --set outputs.exports=[netcdf,fsm]). The same is available as
 python -m TopoPyScale.
@@ -48,15 +49,18 @@ def _parser():
 
     init = sub.add_parser('init', help='create a project folder with a short config.yml')
     init.add_argument('folder', nargs='?', default='.', help='project folder (default: current folder)')
-    init.add_argument('--dem', required=True, help='DEM GeoTIFF, copied to inputs/dem/ if it is elsewhere')
+    init.add_argument('--dem', help='DEM GeoTIFF, copied to inputs/dem/ if it is elsewhere')
     init.add_argument('--epsg', type=int, help='EPSG code of the DEM (default: read from the DEM)')
-    init.add_argument('--start', required=True, help='first day, e.g. 2020-10-01')
-    init.add_argument('--end', required=True, help='last day, e.g. 2021-09-30')
+    init.add_argument('--start', help='first day, e.g. 2020-10-01')
+    init.add_argument('--end', help='last day, e.g. 2021-09-30')
     group = init.add_mutually_exclusive_group()
-    group.add_argument('--clusters', type=int, default=50, help='number of TopoSUB clusters (default 50)')
+    group.add_argument('--clusters', type=int, help='number of TopoSUB clusters (default 50)')
     group.add_argument('--points', help='csv of points (columns x, y in the DEM projection, and a name column)')
-    init.add_argument('--name-column', default='name', help='column of point names in --points (default name)')
-    init.add_argument('--cores', type=int, default=1, help='CPU cores (default 1)')
+    init.add_argument('--name-column', help='column of point names in --points (default name)')
+    init.add_argument('--cores', type=int, help='CPU cores (default 1)')
+    init.add_argument('-i', '--interactive', action='store_true',
+                      help='ask every key in the terminal, with the advanced options (also when --dem, --start and '
+                           '--end are given)')
     init.add_argument('--force', action='store_true', help='overwrite an existing config.yml')
     init.set_defaults(func=_init)
 
@@ -132,12 +136,30 @@ def config_text(dem, epsg, start, end, clusters=50, points=None, name_column='na
             f'  exports: [netcdf]                   # written by topopyscale run, e.g. [netcdf, fsm, cryogrid]\n')
 
 
-def _init(args):
+def _init(args, ask=None):
     folder = Path(args.folder)
     config = folder / 'config.yml'
     if config.exists() and not args.force:
         print(f'{config} exists: use --force to overwrite it', file=sys.stderr)
         return 1
+    if args.interactive or not (args.dem and args.start and args.end):
+        if ask is None and not sys.stdin.isatty():
+            print('--dem, --start and --end are needed (or run topopyscale init in a terminal: it asks for them)',
+                  file=sys.stderr)
+            return 1
+        from TopoPyScale import config_wizard
+        given = {'dem.file': args.dem, 'dem.epsg': args.epsg, 'project.start': args.start, 'project.end': args.end,
+                 'sampling.toposub.n_clusters': args.clusters, 'sampling.points.csv_file': args.points,
+                 'sampling.points.name_column': args.name_column, config_wizard.ui.CPU_CORES: args.cores}
+        if args.points:
+            given['sampling.method'] = 'points'
+        try:
+            config_wizard.Wizard(folder, ask=ask or input, given=given,
+                                 advanced=True if args.interactive else None).run()
+        except (KeyboardInterrupt, EOFError):
+            print('\ninit stopped: no config.yml written', file=sys.stderr)
+            return 1
+        return 0
     dem_dir = folder / 'inputs' / 'dem'
     for d in [dem_dir, folder / 'inputs' / 'climate']:
         d.mkdir(parents=True, exist_ok=True)
@@ -156,8 +178,9 @@ def _init(args):
     if epsg is None:
         print('--epsg is needed: the projection of the DEM could not be read', file=sys.stderr)
         return 1
-    config.write_text(config_text(names['dem'], epsg, args.start, args.end, clusters=args.clusters,
-                                  points=names.get('points'), name_column=args.name_column, cores=args.cores))
+    config.write_text(config_text(names['dem'], epsg, args.start, args.end, clusters=args.clusters or 50,
+                                  points=names.get('points'), name_column=args.name_column or 'name',
+                                  cores=args.cores or 1))
     config_schema.load_config(config)       # the file written is valid
     print(f'{config} written. Next: topopyscale check {config}, then topopyscale run {config}')
     return 0
@@ -167,7 +190,9 @@ def _init(args):
 def _summary(cfg):
     c = cfg
     src = c.climate[c.project.climate]
-    lines = [f'  period     {c.project.start} to {c.project.end} ({c.project.climate}, {src.timestep})',
+    from TopoPyScale import provenance as pv
+    lines = [f'  software   TopoPyScale {pv.software_label(pv.software())}',
+             f'  period     {c.project.start} to {c.project.end} ({c.project.climate}, {src.timestep})',
              f'  DEM        {c.dem.file} (EPSG:{c.dem.epsg})']
     method = str(c.sampling.method).lower()
     if method in ('toposub', 'cluster', 'clusters'):
@@ -214,7 +239,8 @@ def _check(args):
                                                             **overrides_from(args)})
     print(f'{args.config}: valid')
     print(_summary(cfg))
-    for m in messages:
+    from TopoPyScale import reproduce
+    for m in messages + reproduce.check(cfg.get(reproduce.ENV_KEY)):
         print(f'  note: {m}')
     directory = Path(cfg.project.directory)
     dem_path = Path(directory, cfg.dem.path or 'inputs/dem', cfg.dem.file)

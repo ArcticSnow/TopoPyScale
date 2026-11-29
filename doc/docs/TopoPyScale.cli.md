@@ -5,9 +5,9 @@
 # <kbd>module</kbd> `TopoPyScale.cli`
 Command line of TopoPyScale. 
 
- topopyscale init [FOLDER] --dem DEM --start DATE --end DATE [--epsg N] [--clusters N | --points CSV]  topopyscale check [CONFIG] [--set KEY=VALUE ...]  topopyscale status [CONFIG] [--set KEY=VALUE ...]  topopyscale run [CONFIG] [--until STEP] [--from STEP] [--start DATE] [--end DATE] [--cores N] [--set KEY=VALUE ...] 
+ topopyscale init [FOLDER] [--dem DEM --start DATE --end DATE] [--epsg N] [--clusters N | --points CSV] [-i]  topopyscale check [CONFIG] [--set KEY=VALUE ...]  topopyscale status [CONFIG] [--set KEY=VALUE ...]  topopyscale run [CONFIG] [--until STEP] [--from STEP] [--start DATE] [--end DATE] [--cores N] [--set KEY=VALUE ...] 
 
-CONFIG defaults to ./config.yml. The project folder is the folder of CONFIG, unless project.directory is set. --set takes dotted keys of config.yml, with values read as YAML (--set sampling.toposub.n_clusters=60 --set outputs.exports=[netcdf,fsm]). The same is available as python -m TopoPyScale. 
+init asks in the terminal for what is not given (and for everything, with the advanced options, with -i). CONFIG defaults to ./config.yml. The project folder is the folder of CONFIG, unless project.directory is set. --set takes dotted keys of config.yml, with values read as YAML (--set sampling.toposub.n_clusters=60 --set outputs.exports=[netcdf,fsm]). The same is available as python -m TopoPyScale. 
 
 S. Filhol, J. Fiddes and contributors 
 
@@ -18,7 +18,7 @@ S. Filhol, J. Fiddes and contributors
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L28"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L29"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `main`
 
@@ -31,7 +31,7 @@ Entry point of the topopyscale command. Returns the exit code: 0 on success, 2 f
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L81"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L85"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `overrides_from`
 
@@ -44,7 +44,7 @@ Overrides of the config from --set, --start, --end and --cores.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L106"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/cli.py#L110"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `config_text`
 
@@ -64,8 +64,3 @@ config_text(
 A short config.yml: the keys without a default, and the ones most projects change. 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._
