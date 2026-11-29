@@ -738,7 +738,7 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
         # accumulated fields stored as sums over the time step, from hourly data
         request['accumulation_hours'] = acc_hours
     store = es.Era5Store(eraDir / zarr_store, request, es.time_axis(start, end, step), time_chunk=time_chunk)
-    # an existing store may hold more variables than requested: it keeps getting all of them
+    # an existing store may hold more variables than requested: only those requested are fetched
     plev_variables, surf_variables = store.request['plev_variables'], store.request['surf_variables']
 
     make_tasks = es.month_tasks if source == 'cds' else es.day_tasks

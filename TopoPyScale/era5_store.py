@@ -267,6 +267,9 @@ class Era5Store:
     def __init__(self, path, request, times, time_chunk=720, max_chunk_mb=16, compressor=None):
         self.path = Path(path)
         self.request = _jsonable(request)
+        # the variables asked for: those fetched. The store may hold more (request: all it holds), filled by the
+        # projects that need them: each variable records its own time steps
+        self.wanted = {s: [SHORT_NAMES.get(v, v) for v in self.request.get(f'{s}_variables') or []] for s in STREAMS}
         self.step = self.request['timestep']
         self.acc_hours = int(self.request.get('accumulation_hours') or 1)
         self.times = pd.DatetimeIndex(times)
@@ -349,11 +352,12 @@ class Era5Store:
                 continue
             idx = index.get_indexer(task.times(self.step))
             names = self.names(task.stream)
-            lacking = [v for v in names if (idx < 0).any() or v not in flags or not flags[v][idx].all()]
-            if len(lacking) == len(names):
+            wanted = [v for v in names if v in self.wanted[task.stream]]
+            lacking = [v for v in wanted if (idx < 0).any() or v not in flags or not flags[v][idx].all()]
+            if lacking and len(lacking) == len(names):
                 out.append(task)
             elif lacking:
-                # a variable added to the store: fetched alone, the others are kept
+                # some variables only (added to the store, or those this project needs): fetched alone
                 cds = [c for c in self.request[f'{task.stream}_variables'] if SHORT_NAMES.get(c, c) in lacking]
                 out.append(Task(f'{task.key}_{"_".join(lacking)}', task.stream, task.days, tuple(cds)))
         return out
@@ -365,8 +369,8 @@ class Era5Store:
             raise ValueError(f'{self.path} was not written by era5_store (no era5_request attribute). Delete it, or '
                              f'set climate.<source>.zarr_store to another name')
         stored = json.loads(stored) if isinstance(stored, str) else stored
-        # variables: the store holds those it held and those requested. Fewer than it holds: it keeps getting all of
-        # them (a store stays complete); more: the new ones are fetched alone for the period, the others are kept
+        # variables: the store holds those it held and those requested. Only those requested are fetched (see
+        # missing): a project needing fewer leaves the others to the projects that need them
         added = {}
         for k in ('plev_variables', 'surf_variables'):
             have = list(stored.get(k) or [])

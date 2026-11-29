@@ -382,7 +382,7 @@ def json_request(store):
     return json.loads(xr.open_zarr(store).attrs['era5_request'])
 
 
-def test_adding_fdir_fetches_the_surface_stream_again(cds, tmp_path):
+def test_adding_fdir_fetches_it_alone(cds, tmp_path):
     cds()
     fetch(tmp_path)
     fake = cds()
@@ -394,12 +394,15 @@ def test_adding_fdir_fetches_the_surface_stream_again(cds, tmp_path):
                                value('fdir', times, [0.], ds.latitude.values, ds.longitude.values)[:, 0], rtol=1e-6)
     assert es.store_gaps(store, '2020-01-30', '2020-02-02') == []
     assert es.FDIR in json_request(store)['surf_variables']
-    # requesting fewer variables than the store holds: it keeps all, and nothing is missing
+    # requesting fewer variables than the store holds: they are complete, nothing to fetch
     fake = cds()
     fetch(tmp_path, surf_variables=es.SURF_VARIABLES)
     assert fake.calls == []
+    # a longer period: only the variables requested; fdir is left to the projects that need it
     fetch(tmp_path, end='2020-02-03', surf_variables=es.SURF_VARIABLES)
-    assert all(es.FDIR in v for k, _, v in fake.calls if k.startswith('surf'))
+    assert all(es.FDIR not in v for k, _, v in fake.calls if k.startswith('surf'))
+    assert es.store_gaps(store, '2020-01-30', '2020-02-03', ['sp', 'ssrd']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-03', ['fdir'])[0].startswith('24 time steps of fdir')
 
 
 def test_fetcher_adds_fdir_for_the_era5_split(cds, tmp_path, monkeypatch):
@@ -459,3 +462,22 @@ def test_stores_tracking_whole_streams_get_flags_per_variable(cds, tmp_path):
     assert (ds.filled_t.values == 1).all() and (ds.filled_ssrd.values == 1).all()
     # the surface month with the steps not flagged is fetched again, nothing else
     assert [c[0] for c in fake.calls] == ['surf_2020-01']
+
+
+def test_a_project_needing_fewer_variables_fetches_only_its_own(cds, tmp_path):
+    """The store holds all variables; a temperature project extends it: z and t only, the rest left to others."""
+    cds()
+    store = fetch(tmp_path)
+    fake = cds()
+    fetch(tmp_path, end='2020-02-10', plev_variables=['geopotential', 'temperature'], surf_variables=[],
+          streams=('plev',))
+    assert {c[2] for c in fake.calls} == {('geopotential', 'temperature')}
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10', ['z', 't']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10', ['q'])[0].startswith('192 time steps of q')
+    # a project of all the variables fetches what it lacks for February only
+    fake.calls.clear()
+    fetch(tmp_path, end='2020-02-10')
+    plev = [c[2] for c in fake.calls if c[0].startswith('plev')]
+    assert plev == [('u_component_of_wind', 'v_component_of_wind', 'specific_humidity')]
+    assert [c[0] for c in fake.calls if c[0].startswith('surf')] == ['surf_2020-02']
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10') == []
