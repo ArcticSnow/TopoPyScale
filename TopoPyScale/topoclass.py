@@ -31,6 +31,7 @@ from TopoPyScale import era5_store as es
 from TopoPyScale import log as tps_log
 from TopoPyScale import config_schema
 from TopoPyScale import provenance as pv
+from TopoPyScale import reproduce as rp
 from TopoPyScale import variables as tv
 from datetime import datetime
 from TopoPyScale import solar_geom as sg
@@ -148,6 +149,8 @@ class Topoclass(object):
             self.log_file = self._setup_logging()
             for m in self._config_messages:   # once the log is set up
                 logger.warning(f'config: {m}')
+            for m in rp.check(self.config.get(rp.ENV_KEY)):
+                logger.warning(m)
 
         if not self.config.dem.path:
             self.config.dem.path = self.config.project.directory / 'inputs' / 'dem'
@@ -360,7 +363,7 @@ class Topoclass(object):
         self._prepare_dem()
         fname = self.config.outputs.path / self.config.outputs.file.ds_param
         expected = self._expected('dem_param')
-        self._reuse(fname, self._saved('dem_param'), expected)
+        reused = self._reuse(fname, self._saved('dem_param'), expected)
         self._set('dem_param', None)
         if not self.needs.svf:
             logger.info('---> Sky view factor not needed by the target variables and clustering features: skipped')
@@ -370,6 +373,8 @@ class Topoclass(object):
                                                      output_folder=self.config.outputs.path,
                                                      n_processes=self.config.project.parallelization.setting.multicore.CPU_cores,
                                                      attrs={pv.ATTR: pv.dumps(expected)}, svf=self.needs.svf)
+        if not reused:
+            self._note_output('dem_param')
 
     @property
     def needs(self):
@@ -392,6 +397,13 @@ class Topoclass(object):
         return sorted(have | {'slope', 'aspect'} | ({'svf'} if self.needs.svf else set()))
 
     # ------------------------------------------------------------------ provenance of the outputs
+    def _note_output(self, step):
+        """Record in outputs/reproduce.yml that a step wrote its output (never fails the step)."""
+        try:
+            rp.write(self.config, step)
+        except Exception as e:
+            logger.warning(f'{rp.FILE} not updated ({type(e).__name__}: {e})')
+
     def _output_path(self, step):
         c = self.config
         return {'dem_param': c.outputs.path / c.outputs.file.ds_param,
@@ -511,24 +523,26 @@ class Topoclass(object):
         Horizons are 'not needed' when no target variable needs the shortwave.
 
         Returns:
-            dataframe: one row per step (dem_param, sampling, horizons, downscaling): file, state, changes
+            dataframe: one row per step (dem_param, sampling, horizons, downscaling): file, state, changes, and the
+                TopoPyScale that made the output (made with: version, and git commit if it came from git)
         """
         rows, stale = [], None
         for step in ['dem_param', 'sampling', 'horizons', 'downscaling']:
             path = self._output_path(step)
             if step == 'horizons' and not self.needs.horizons:
-                rows.append((step, path.name, 'not needed', 'no shortwave among the target variables'))
+                rows.append((step, path.name, 'not needed', 'no shortwave among the target variables', ''))
             elif not path.exists():
-                rows.append((step, path.name, 'missing', ''))
+                rows.append((step, path.name, 'missing', '', ''))
             else:
                 diff = self._changes(step)
                 state = 'earlier version' if diff is None else 'up to date' if not diff else 'out of date'
                 if state == 'up to date' and stale:
                     state, diff = 'out of date', [f'follows {stale}']
-                rows.append((step, path.name, state, '; '.join(diff or [])))
+                made = pv.software_label((self._saved(step) or {}).get('software'))
+                rows.append((step, path.name, state, '; '.join(diff or []), made))
             if rows[-1][2] in ('missing', 'out of date') and stale is None:
                 stale = step
-        return pd.DataFrame(rows, columns=['step', 'file', 'state', 'changes']).set_index('step')
+        return pd.DataFrame(rows, columns=['step', 'file', 'state', 'changes', 'made with']).set_index('step')
 
     # ------------------------------------------------------------------ whole workflow
     def run(self, until='exports', rerun_from=None):
@@ -642,7 +656,8 @@ class Topoclass(object):
             expected = pv.record('export', {'name': ename, 'options': opts}, {'downscaling': down})
             saved = records.get(key, {})
             files = [self.config.outputs.path / f for f in saved.get('files', [])]
-            if not force and down and saved.get('record') == expected and files and all(f.exists() for f in files):
+            if not force and down and pv.same(saved.get('record'), expected) and files and \
+                    all(f.exists() for f in files):
                 logger.info(f'---> export {ename} up to date: {len(files)} files kept')
                 continue
             before = self._output_files()
@@ -653,6 +668,7 @@ class Topoclass(object):
                              if before.get(f) != t)
             records[key] = {'record': expected, 'files': written}
             records_file.write_text(json.dumps(records, indent=1))
+            self._note_output(f'export {ename}')
 
     def _downscaled_signature(self):
         """Signature of the downscaled points of the project period: record, time steps computed, period."""
@@ -988,6 +1004,7 @@ class Topoclass(object):
             self.toposub.df_centroids.attrs[pv.ATTR] = pv.dumps(expected)
             self.toposub.df_centroids.to_pickle(fname)
             logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} saved')
+            self._note_output('sampling')
 
     def _accumulation_window(self, default=None):
         """
@@ -1085,6 +1102,7 @@ class Topoclass(object):
                                            output_directory=self.config.outputs.path,
                                            n_threads=self.config.project.parallelization.setting.multicore.CPU_cores,
                                            attrs={pv.ATTR: pv.dumps(expected)})
+            self._note_output('horizons')
         self.da_horizon = da
 
         hp = tu.horizon_at_points(da, df)
@@ -1120,6 +1138,7 @@ class Topoclass(object):
         elif plan.mode == 'steps':
             logger.info(f'---> {store.name}: {"; ".join(plan.reasons)}: downscaling these time steps')
         self._downscale_zarr(self.config.outputs.downscaled, plan)
+        self._note_output('downscaling')
         self._set('downscaling', None)
         self._get('downscaling')
 

@@ -7,11 +7,21 @@ downscaled points), so it follows the file when it is copied.
 Each step has a version (STEP_VERSIONS), raised when its computation changes, so that outputs of an earlier
 computation are recomputed.
 
+Each record also holds the software that made the output (software(): TopoPyScale version, git commit, Python and
+the versions of the main packages). It is for reproducing the outputs, and is not compared: an output made by
+another version of a package is reused. outputs/reproduce.yml (reproduce.py) gathers it with the complete
+configuration of the project.
+
 S. Filhol, J. Fiddes and contributors
 """
 import datetime
+import functools
 import hashlib
 import json
+import platform
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -119,13 +129,139 @@ def jsonable(value):
 
 
 def record(step, settings=None, inputs=None):
-    """The provenance of an output: step, its version, settings and input signatures."""
+    """The provenance of an output: step, its version, settings, input signatures, and the software (not compared)."""
     return {'step': step, 'version': STEP_VERSIONS[step], 'settings': jsonable(settings or {}),
-            'inputs': jsonable(inputs or {})}
+            'inputs': jsonable(inputs or {}), 'software': software()}
 
 
 def dumps(rec):
     return json.dumps(rec, sort_keys=True)
+
+
+def _without_software(value):
+    """A record (or data holding records) without their software, which is not compared."""
+    if isinstance(value, dict):
+        return {k: _without_software(v) for k, v in value.items() if k != 'software'}
+    if isinstance(value, list):
+        return [_without_software(v) for v in value]
+    return value
+
+
+def same(a, b):
+    """Whether two records are the same, apart from the software that made them."""
+    return a is not None and b is not None and _without_software(a) == _without_software(b)
+
+
+# ---------------------------------------------------------------------------------------------------- software
+PACKAGES = ('numpy', 'pandas', 'xarray', 'scipy', 'numba', 'zarr', 'dask', 'scikit-learn', 'pvlib', 'rasterio',
+            'pyproj', 'netCDF4', 'h5netcdf', 'cdsapi')
+REPOSITORY = 'https://github.com/ArcticSnow/TopoPyScale'
+
+
+def _clean_url(url):
+    """A repository URL without credentials (user:token@)."""
+    return re.sub(r'//[^/@]*@', '//', str(url)) if url else url
+
+
+def _git(folder, *args):
+    try:
+        out = subprocess.run(['git', '-C', str(folder), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout.rstrip() if out.returncode == 0 else None
+
+
+def _source():
+    """
+    Where TopoPyScale comes from: the commit of an install from git (pip install git+...), or of the git checkout
+    holding the package (editable install, or the source run in place), with its local changes; {} for a release.
+    """
+    import importlib.metadata as md
+    info = {}
+    try:
+        direct = json.loads(md.distribution('TopoPyScale').read_text('direct_url.json') or 'null') or {}
+    except Exception:
+        direct = {}
+    vcs = direct.get('vcs_info') or {}
+    if vcs.get('commit_id'):
+        return {'commit': vcs['commit_id'], 'dirty': False, 'url': _clean_url(direct.get('url'))}
+    folder = Path(__file__).resolve().parent.parent
+    if direct.get('url', '').startswith('file://'):
+        folder = Path(direct['url'][7:])
+    if (folder / '.git').exists():
+        commit = _git(folder, 'rev-parse', 'HEAD')
+        if commit:
+            changed = _git(folder, 'status', '--porcelain', '--untracked-files=no')
+            url = _clean_url(_git(folder, 'remote', 'get-url', 'origin'))
+            info = {'commit': commit, 'dirty': bool(changed), 'url': url}
+            branch = _git(folder, 'rev-parse', '--abbrev-ref', 'HEAD')
+            if branch and branch != 'HEAD':
+                info['branch'] = branch
+            if changed:
+                info['changed_files'] = sorted(line[3:] for line in changed.splitlines())[:50]
+                # the local changes themselves, to tell whether two runs had the same ones
+                diff = _git(folder, 'diff', 'HEAD', '--no-ext-diff', '--no-color') or ''
+                info['changes_sha'] = hashlib.sha256(diff.encode()).hexdigest()[:12]
+    return info
+
+
+@functools.lru_cache(maxsize=1)
+def software():
+    """
+    The software running TopoPyScale: its version, its git commit if it comes from git (and whether it has local
+    changes), Python, the platform and the versions of the main packages.
+    """
+    import importlib.metadata as md
+    from TopoPyScale import __version__
+    packages = {}
+    for name in PACKAGES:
+        try:
+            packages[name] = md.version(name)
+        except md.PackageNotFoundError:
+            pass
+    return {'topopyscale': __version__, **_source(), 'python': sys.version.split()[0],
+            'platform': platform.platform(terse=True), 'packages': packages}
+
+
+def software_label(sw):
+    """Short label of the software of a record: '1.2.0 (3f2a9c1)', '1.2.0 (3f2a9c1, modified)'."""
+    if not sw:
+        return ''
+    label = str(sw.get('topopyscale', '?'))
+    if sw.get('commit'):
+        label += f' ({sw["commit"][:7]}{", modified" if sw.get("dirty") else ""})'
+    return label
+
+
+def install_command(sw):
+    """pip command installing the TopoPyScale of a software record."""
+    if sw.get('commit'):
+        url = sw.get('url') or REPOSITORY
+        if url.startswith('git@'):
+            url = 'https://' + url[4:].replace(':', '/', 1)
+        url = url[:-4] if url.endswith('.git') else url
+        return f'pip install "TopoPyScale @ git+{url}@{sw["commit"]}"'
+    return f'pip install "TopoPyScale=={sw.get("topopyscale")}"'
+
+
+def software_changes(saved, current=None):
+    """
+    How the software of a record differs from the one running now (TopoPyScale version, commit, local changes),
+    one line per difference; [] if the same or unknown.
+    """
+    current = current or software()
+    if not saved:
+        return []
+    out = []
+    if saved.get('topopyscale') != current.get('topopyscale'):
+        out.append(f'TopoPyScale {saved.get("topopyscale")} -> {current.get("topopyscale")}')
+    elif saved.get('commit') and current.get('commit') and saved['commit'] != current['commit']:
+        out.append(f'TopoPyScale commit {saved["commit"][:7]} -> {current["commit"][:7]}')
+    same_code = saved.get('topopyscale') == current.get('topopyscale') and saved.get('commit') == current.get('commit')
+    if saved.get('dirty') and not (same_code and current.get('dirty')
+                                   and saved.get('changes_sha') == current.get('changes_sha')):
+        out.append('made with local changes of TopoPyScale, not in any commit')
+    return out
 
 
 def loads(text):
@@ -139,8 +275,8 @@ def loads(text):
 
 
 def signature(rec):
-    """Short signature of a record, used as the input signature of the steps after it."""
-    return None if rec is None else hashlib.sha256(dumps(rec).encode()).hexdigest()[:16]
+    """Short signature of a record (without its software), used as the input signature of the steps after it."""
+    return None if rec is None else hashlib.sha256(dumps(_without_software(rec)).encode()).hexdigest()[:16]
 
 
 def _flat(d, prefix=''):

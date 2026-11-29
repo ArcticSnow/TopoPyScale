@@ -69,6 +69,8 @@ def check_config(config):
                         f'not read, the defaults of climate.{source} are used')
     for key in flatten(config):
         parts = key.split('.')
+        if parts[0] == 'topopyscale_environment':
+            continue   # written by TopoPyScale in outputs/reproduce.yml (reproduce.py)
         if parts[0] == 'climate' and len(parts) > 2 and isinstance(climate.get(parts[1]), dict):
             if parts[1] != source:
                 continue   # settings of another climate source, not used by this run
