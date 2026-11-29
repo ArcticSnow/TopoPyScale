@@ -47,7 +47,6 @@ Config:
         curvature_length: 500       # eta [m]
 """
 import numpy as np
-import pandas as pd
 import logging
 
 logger = logging.getLogger(__name__)
@@ -58,6 +57,9 @@ POINT_KEYS = ('blend', 'curvature', 'fine')
 # Helbig et al. (2017): cell size of the fit [m], and the constants of eq. 6
 HELBIG_DX = 30.
 HELBIG_FINE = (17.0393, 0.737, 1.0234, 0.3794, 1.9821)
+# the terrain factors read the DEM by blocks of rows of about this many cells (plus the rows around them that the
+# kernels need): memory of a few tens of MB whatever the size of the DEM
+BLOCK_CELLS = 1_000_000
 DEFAULTS = {'surface_blend': 0., 'terrain': 'none', 'slope_weight': 0.58, 'curvature_weight': 0.42,
             'curvature_length': 500.}
 # ERA5 10 m wind, fetched with the surface fields when surface_blend is on
@@ -99,7 +101,8 @@ def curvature(z, dx, eta):
     """
     Terrain curvature of MicroMet on a grid: the mean over the four directions (S-N, W-E, SW-NE, NW-SE) of the
     elevation of the cell minus the mean of its two neighbours at distance eta, divided by 2 eta (2 sqrt(2) eta on
-    the diagonals). Neighbours beyond the edge take the value of the edge.
+    the diagonals). Neighbours beyond the edge take the value of the edge. For a whole grid in memory; setup() reads
+    the DEM by blocks (same values).
 
     Args:
         z (array): elevation [m], (y, x), NaN for no data
@@ -110,19 +113,23 @@ def curvature(z, dx, eta):
         array: curvature [m-1 times m / m], (y, x)
     """
     n = max(1, int(round(eta / abs(dx))))
-    zf = np.where(np.isfinite(z), z, np.nanmean(z))
-    p = np.pad(zf, n, mode='edge')
-    ny, nx = zf.shape
+    valid = np.isfinite(z)
+    p = np.pad(np.where(valid, z, np.nanmean(z)), n, mode='edge')
+    return np.where(valid, _curvature_kernel(p, n, n * abs(dx)), np.nan)
+
+
+def _curvature_kernel(p, n, d):
+    """Curvature of the cells of p within n cells of its edges (p: elevation padded by n cells, d = n dx)."""
+    ny, nx = p.shape[0] - 2 * n, p.shape[1] - 2 * n
+    zf = p[n:n + ny, n:n + nx]
 
     def at(dy, dxc):
         return p[n + dy:n + dy + ny, n + dxc:n + dxc + nx]
 
-    d = n * abs(dx)
-    c = ((zf - 0.5 * (at(-n, 0) + at(n, 0))) / (2 * d)
-         + (zf - 0.5 * (at(0, -n) + at(0, n))) / (2 * d)
-         + (zf - 0.5 * (at(n, -n) + at(-n, n))) / (2 * np.sqrt(2) * d)
-         + (zf - 0.5 * (at(-n, -n) + at(n, n))) / (2 * np.sqrt(2) * d)) / 4
-    return np.where(np.isfinite(z), c, np.nan)
+    return ((zf - 0.5 * (at(-n, 0) + at(n, 0))) / (2 * d)
+            + (zf - 0.5 * (at(0, -n) + at(0, n))) / (2 * d)
+            + (zf - 0.5 * (at(n, -n) + at(-n, n))) / (2 * np.sqrt(2) * d)
+            + (zf - 0.5 * (at(-n, -n) + at(n, n))) / (2 * np.sqrt(2) * d)) / 4
 
 
 def helbig_terrain(z, dx, spacing=HELBIG_DX):
@@ -140,17 +147,27 @@ def helbig_terrain(z, dx, spacing=HELBIG_DX):
     Returns:
         lap, g2 (arrays (y, x), NaN where z is), h [m]
     """
-    k = max(1, int(round(spacing / abs(dx))))
-    h = k * abs(dx)
+    k = helbig_step(dx, spacing)
     valid = np.isfinite(z)
-    zf = np.where(valid, z, np.nanmean(z))
-    p = np.pad(zf, k, mode='edge')
-    ny, nx = zf.shape
+    p = np.pad(np.where(valid, z, np.nanmean(z)), k, mode='edge')
+    lap, g2 = _helbig_kernel(p, k, k * abs(dx))
+    return np.where(valid, lap, np.nan), np.where(valid, g2, np.nan), k * abs(dx)
+
+
+def helbig_step(dx, spacing=HELBIG_DX):
+    """Number of DEM cells nearest to the cell size of the fit."""
+    return max(1, int(round(spacing / abs(dx))))
+
+
+def _helbig_kernel(p, k, h):
+    """Laplacian and squared gradient of the cells of p within k cells of its edges (p padded by k cells, h = k dx)."""
+    ny, nx = p.shape[0] - 2 * k, p.shape[1] - 2 * k
+    zf = p[k:k + ny, k:k + nx]
     north, south = p[:ny, k:k + nx], p[2 * k:2 * k + ny, k:k + nx]
     west, east = p[k:k + ny, :nx], p[k:k + ny, 2 * k:2 * k + nx]
     lap = (north + south + west + east - 4 * zf) / (4 * h)
     g2 = ((east - west) / (2 * h)) ** 2 + ((north - south) / (2 * h)) ** 2
-    return np.where(valid, lap, np.nan), np.where(valid, g2, np.nan), h
+    return lap, g2
 
 
 def helbig_fine(lap, mu):
@@ -167,15 +184,100 @@ def helbig_fine(lap, mu):
     return np.maximum((1 - a * lap / (1 + a * np.abs(lap) ** b)) * c / (1 + d * mu ** e), 0.)
 
 
-def _per_point(values, ds_param, df, per_cluster, labels=None):
-    """Values of the DEM grid at the points: mean over the cells of each cluster, or the cell of each point."""
-    if per_cluster and 'point_name' in ds_param:
-        if labels is None:
-            labels = np.asarray(ds_param.point_name.transpose('y', 'x').values).ravel().astype(str)
-        return pd.Series(np.asarray(values).ravel()).groupby(labels).mean().reindex(df.point_name.astype(str)).values
-    iy = np.abs(ds_param.y.values[:, None] - df.y.values[None, :]).argmin(axis=0)
-    ix = np.abs(ds_param.x.values[:, None] - df.x.values[None, :]).argmin(axis=0)
-    return np.asarray(values)[iy, ix]
+def _row_blocks(ny, nx, halo, block_cells=None):
+    """Blocks of rows (r0, r1) of about block_cells cells, with the halo rows around them."""
+    block_cells = block_cells or BLOCK_CELLS
+    rows = max(block_cells // (nx + 2 * halo) - 2 * halo, 16)
+    return [(r0, min(r0 + rows, ny)) for r0 in range(0, ny, rows)]
+
+
+def _blockwise_nan(da, fun):
+    """Reduction of the finite values of a 2D DataArray, read by blocks of rows: fun 'sum_count' or 'max'."""
+    da = da.transpose('y', 'x')
+    total, count = 0., 0
+    for r0, r1 in _row_blocks(*da.shape, 0):
+        b = np.asarray(da.isel(y=slice(r0, r1)).values, dtype=float)
+        b = b[np.isfinite(b)]
+        if fun == 'max':
+            total = max(total, float(b.max())) if b.size else total
+        else:
+            total, count = total + float(b.sum()), count + b.size
+    return total if fun == 'max' else total / max(count, 1)
+
+
+def nearest_index(coords, values):
+    """Index of the coordinate nearest to each value (coords sorted, ascending or descending)."""
+    coords, values = np.asarray(coords, dtype=float), np.asarray(values, dtype=float)
+    desc = coords.size > 1 and coords[0] > coords[-1]
+    c = coords[::-1] if desc else coords
+    if c.size == 1:
+        return np.zeros(values.shape, dtype=int)
+    i = np.clip(np.searchsorted(c, values), 1, c.size - 1)
+    # halfway between two cells: the first in the order of coords, as argmin
+    lower = (values - c[i - 1]) < (c[i] - values) if desc else (values - c[i - 1]) <= (c[i] - values)
+    i = i - lower
+    return c.size - 1 - i if desc else i
+
+
+def terrain_at_points(ds_param, df, per_cluster, halo, kernel, block_cells=None):
+    """
+    Terrain parameters of the DEM at the points, reading the DEM by blocks of rows: the mean over the cells of each
+    cluster (per_cluster, labels ds_param.point_name), or the value of the cell nearest to each point.
+
+    Args:
+        ds_param (dataset): DEM parameters (elevation (y, x), point_name for clusters)
+        df (dataframe): points (point_name, x, y)
+        halo (int): cells around each cell that the kernel reads
+        kernel (callable): kernel(p) -> dict of arrays (rows, nx), p the elevation of the rows of a block padded by
+            halo cells (no-data cells filled with the mean elevation, the edges of the DEM repeated)
+        block_cells (int): cells of a block (default BLOCK_CELLS)
+
+    Returns:
+        dict of arrays (point,), and dict of the largest absolute value of each parameter over the DEM
+    """
+    z = ds_param.elevation.transpose('y', 'x')
+    ny, nx = z.shape
+    fill = _blockwise_nan(z, 'mean')
+    clusters = per_cluster and 'point_name' in ds_param
+    if clusters:
+        labels = ds_param.point_name.transpose('y', 'x')
+        names = np.asarray(df.point_name.astype(str).to_numpy(), dtype=str)
+        order = np.argsort(names, kind='stable')
+        ordered = names[order]
+        sums, counts = {}, {}
+    else:
+        iy, ix = nearest_index(ds_param.y.values, df.y.values), nearest_index(ds_param.x.values, df.x.values)
+        at = {}
+    largest = {}
+    for r0, r1 in _row_blocks(ny, nx, halo, block_cells):
+        a0, a1 = max(r0 - halo, 0), min(r1 + halo, ny)
+        b = np.asarray(z.isel(y=slice(a0, a1)).values, dtype=float)
+        valid = np.isfinite(b[r0 - a0:r1 - a0])
+        p = np.pad(np.where(np.isfinite(b), b, fill), ((halo - (r0 - a0), halo - (a1 - r1)), (halo, halo)),
+                   mode='edge')
+        del b
+        out = {k: np.where(valid, v, np.nan) for k, v in kernel(p).items()}
+        del p
+        if clusters:
+            lab = np.asarray(labels.isel(y=slice(r0, r1)).values).astype(str).ravel()
+            pos = np.clip(np.searchsorted(ordered, lab), 0, len(names) - 1)
+            known = ordered[pos] == lab
+            code = order[pos]
+        for k, v in out.items():
+            if valid.any():
+                largest[k] = max(largest.get(k, 0.), float(np.nanmax(np.abs(v))))
+            if clusters:
+                v = v.ravel()
+                w = known & np.isfinite(v)
+                sums[k] = sums.get(k, 0.) + np.bincount(code[w], weights=v[w], minlength=len(names))
+                counts[k] = counts.get(k, 0) + np.bincount(code[w], minlength=len(names))
+            else:
+                inside = (iy >= r0) & (iy < r1)
+                at.setdefault(k, np.full(len(df), np.nan))[inside] = v[iy[inside] - r0, ix[inside]]
+    if clusters:
+        with np.errstate(invalid='ignore', divide='ignore'):
+            return {k: sums[k] / counts[k] for k in sums}, largest
+    return at, largest
 
 
 def setup(df, cfg, ds_param, per_cluster, surface=None):
@@ -210,12 +312,13 @@ def setup(df, cfg, ds_param, per_cluster, surface=None):
         if ds_param is None or 'elevation' not in ds_param or 'slope' not in ds_param:
             raise ValueError('wind_downscaling.terrain: liston_elder needs the DEM parameters (compute_dem_param)')
         dx = float(np.abs(np.median(np.diff(ds_param.x.values))))
-        z = np.asarray(ds_param.elevation.transpose('y', 'x').values, dtype=float)
-        c = curvature(z, dx, float(cfg['curvature_length']))
-        c_scale = 2 * np.nanmax(np.abs(c))
-        slope_scale = 2 * float(np.nanmax(ds_param.slope.values))
-        c = c / c_scale if c_scale > 0 else np.zeros_like(c)
-        oc = _per_point(c, ds_param, df, per_cluster)
+        n = max(1, int(round(float(cfg['curvature_length']) / dx)))
+        values, largest = terrain_at_points(ds_param, df, per_cluster, n,
+                                            lambda p: {'c': _curvature_kernel(p, n, n * dx)})
+        # scaled to [-0.5, 0.5] by twice the largest absolute curvature of the DEM (a cluster: mean of its cells)
+        c_scale = 2 * largest.get('c', 0.)
+        slope_scale = 2 * _blockwise_nan(ds_param.slope, 'max')
+        oc = values['c'] / c_scale if c_scale > 0 else np.zeros(len(df))
         if not np.isfinite(oc).all():
             raise ValueError('wind_downscaling: no DEM curvature at some points')
         df['wind_curvature'] = oc
@@ -237,20 +340,22 @@ def _setup_helbig(df, ds_param, per_cluster):
     if ds_param is None or 'elevation' not in ds_param:
         raise ValueError('wind_downscaling.terrain: helbig needs the DEM parameters (compute_dem_param)')
     dx = float(np.abs(np.median(np.diff(ds_param.x.values))))
-    z = np.asarray(ds_param.elevation.transpose('y', 'x').values, dtype=float)
-    lap, g2, h = helbig_terrain(z, dx)
+    k = helbig_step(dx)
+    h = k * dx
     if h > 1.5 * HELBIG_DX:
         logger.warning(f'wind_downscaling.terrain: helbig was fitted on {HELBIG_DX:g} m cells: the Laplacian and the '
                        f'slopes of the {dx:g} m cells of the DEM are smoother, and the terrain factors weaker')
-    mu = np.sqrt(g2 / 2)
-    labels = (np.asarray(ds_param.point_name.transpose('y', 'x').values).ravel().astype(str)
-              if per_cluster and 'point_name' in ds_param else None)
-    fine = _per_point(helbig_fine(lap, mu), ds_param, df, per_cluster, labels)
+
+    def kernel(p):
+        lap, g2 = _helbig_kernel(p, k, h)
+        mu = np.sqrt(g2 / 2)
+        return {'fine': helbig_fine(lap, mu), 'lap': lap, 'mu': mu}
+
+    values, _ = terrain_at_points(ds_param, df, per_cluster, k, kernel)
+    fine = values['fine']
     if not np.isfinite(fine).all():
         raise ValueError('wind_downscaling: no DEM elevation at some points')
-    df['wind_laplacian'] = _per_point(lap, ds_param, df, per_cluster, labels)
-    df['wind_mu'] = _per_point(mu, ds_param, df, per_cluster, labels)
-    df['wind_fine'] = fine
+    df['wind_laplacian'], df['wind_mu'], df['wind_fine'] = values['lap'], values['mu'], fine
     logger.info(f'---> Wind: downscaling factor of Helbig et al. (2017) on the 10 m wind, {fine.min():.2f} to '
                 f'{fine.max():.2f} (Laplacian over {h:g} m)')
     return {'fine': fine.astype(float), 'spacing': float(h)}

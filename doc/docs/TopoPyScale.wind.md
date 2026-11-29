@@ -28,13 +28,14 @@ Config:  toposcale:  wind_downscaling:  surface_blend: 0            # weight of 
 - **POINT_KEYS**
 - **HELBIG_DX**
 - **HELBIG_FINE**
+- **BLOCK_CELLS**
 - **DEFAULTS**
 - **U10**
 - **V10**
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L67"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L69"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `config`
 
@@ -47,7 +48,7 @@ Options of toposcale.wind_downscaling with their defaults; checks the values.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L93"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L95"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `needs_surface_wind`
 
@@ -62,7 +63,7 @@ needs_surface_wind(cfg)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L98"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L100"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `curvature`
 
@@ -70,7 +71,7 @@ needs_surface_wind(cfg)
 curvature(z, dx, eta)
 ```
 
-Terrain curvature of MicroMet on a grid: the mean over the four directions (S-N, W-E, SW-NE, NW-SE) of the elevation of the cell minus the mean of its two neighbours at distance eta, divided by 2 eta (2 sqrt(2) eta on the diagonals). Neighbours beyond the edge take the value of the edge. 
+Terrain curvature of MicroMet on a grid: the mean over the four directions (S-N, W-E, SW-NE, NW-SE) of the elevation of the cell minus the mean of its two neighbours at distance eta, divided by 2 eta (2 sqrt(2) eta on the diagonals). Neighbours beyond the edge take the value of the edge. For a whole grid in memory; setup() reads the DEM by blocks (same values). 
 
 
 
@@ -89,7 +90,7 @@ Terrain curvature of MicroMet on a grid: the mean over the four directions (S-N,
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L128"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L135"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `helbig_terrain`
 
@@ -115,7 +116,20 @@ Terrain parameters of Helbig et al. (2017, eqs. 2 and 5) on a grid, over the cel
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L156"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L157"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `helbig_step`
+
+```python
+helbig_step(dx, spacing=30.0)
+```
+
+Number of DEM cells nearest to the cell size of the fit. 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L173"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `helbig_fine`
 
@@ -135,7 +149,48 @@ Downscaling factor of Helbig et al. (2017, eq. 6), X = (1 - a lap / (1 + a |lap|
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L181"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L208"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `nearest_index`
+
+```python
+nearest_index(coords, values)
+```
+
+Index of the coordinate nearest to each value (coords sorted, ascending or descending). 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L222"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `terrain_at_points`
+
+```python
+terrain_at_points(ds_param, df, per_cluster, halo, kernel, block_cells=None)
+```
+
+Terrain parameters of the DEM at the points, reading the DEM by blocks of rows: the mean over the cells of each cluster (per_cluster, labels ds_param.point_name), or the value of the cell nearest to each point. 
+
+
+
+**Args:**
+ 
+ - <b>`ds_param`</b> (dataset):  DEM parameters (elevation (y, x), point_name for clusters) 
+ - <b>`df`</b> (dataframe):  points (point_name, x, y) 
+ - <b>`halo`</b> (int):  cells around each cell that the kernel reads 
+ - <b>`kernel`</b> (callable):  kernel(p) -> dict of arrays (rows, nx), p the elevation of the rows of a block padded by  halo cells (no-data cells filled with the mean elevation, the edges of the DEM repeated) 
+ - <b>`block_cells`</b> (int):  cells of a block (default BLOCK_CELLS) 
+
+
+
+**Returns:**
+ dict of arrays (point,), and dict of the largest absolute value of each parameter over the DEM 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/wind.py#L283"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `setup`
 

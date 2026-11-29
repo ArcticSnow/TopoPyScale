@@ -227,3 +227,78 @@ def test_a_project_switched_to_helbig_scales_its_10m_wind(case, tmp_path):
         fine = df.wind_fine.to_xarray().sel(point_name=ds.point_name)
         np.testing.assert_allclose(ds.ws.load(), np.sqrt(5.) * fine.broadcast_like(ds.ws), rtol=1e-5)
     assert np.all(df.wind_fine > 0) and np.ptp(df.wind_fine) > 0.01
+
+
+# ------------------------------------------------------------------------------------------- DEM read by blocks
+def rough_dem(nan=True):
+    rng = np.random.default_rng(1)
+    x = np.arange(0., 2400., 30.)
+    y = np.arange(1800., -1., -30.)
+    xx, yy = np.meshgrid(x, y)
+    z = 1500 + 300 * np.sin(xx / 500.) * np.cos(yy / 700.) + rng.normal(0, 3, xx.shape)
+    if nan:
+        z[5:9, 10:14] = np.nan
+        z[0, :3] = np.nan
+    labels = np.array(['a', 'b', 'c', 'd'])[((xx // 700) + 2 * (yy // 1000)).astype(int) % 4]
+    ds = xr.Dataset({'elevation': (('y', 'x'), z), 'point_name': (('y', 'x'), labels)}, coords={'x': x, 'y': y})
+    gy, gx = np.gradient(np.where(np.isfinite(z), z, 1500.), 30.)
+    ds['slope'] = (('y', 'x'), np.where(np.isfinite(z), np.arctan(np.hypot(gx, gy)), np.nan))
+    return ds
+
+
+@pytest.mark.parametrize('block_cells', [50, 700, 10 ** 7])
+def test_blocks_give_the_values_of_the_whole_grid(block_cells):
+    ds = rough_dem()
+    z = ds.elevation.values
+    names = ['a', 'b', 'c', 'd']
+    clusters = pd.DataFrame({'point_name': names, 'x': 0., 'y': 0.})
+    rng = np.random.default_rng(2)
+    points = pd.DataFrame({'point_name': [f'p{i}' for i in range(30)], 'x': rng.uniform(-20, 2420, 30),
+                           'y': rng.uniform(-20, 1820, 30)})
+    points.loc[0, ['x', 'y']] = [330., 1650.]       # a no-data cell
+    labels = pd.Series(ds.point_name.values.ravel())
+
+    def whole(c):
+        means = pd.Series(c.ravel()).groupby(labels).mean().reindex(names).values
+        iy = np.abs(ds.y.values[:, None] - points.y.values[None, :]).argmin(axis=0)
+        ix = np.abs(ds.x.values[:, None] - points.x.values[None, :]).argmin(axis=0)
+        return means, c[iy, ix]
+
+    n = 17
+    ref_c = wnd.curvature(z, 30., 500.)
+    for per, df, ref in [(True, clusters, whole(ref_c)[0]), (False, points, whole(ref_c)[1])]:
+        values, largest = wnd.terrain_at_points(ds, df, per, n, lambda p: {'c': wnd._curvature_kernel(p, n, n * 30.)},
+                                                block_cells=block_cells)
+        np.testing.assert_allclose(values['c'], ref, rtol=1e-12, atol=1e-15)
+        assert largest['c'] == pytest.approx(np.nanmax(np.abs(ref_c)), rel=1e-12)
+    lap, g2, h = wnd.helbig_terrain(z, 30.)
+    for per, df, pick in [(True, clusters, 0), (False, points, 1)]:
+        values, _ = wnd.terrain_at_points(ds, df, per, 1,
+                                          lambda p: dict(zip(('lap', 'g2'), wnd._helbig_kernel(p, 1, 30.))),
+                                          block_cells=block_cells)
+        np.testing.assert_allclose(values['lap'], whole(lap)[pick], rtol=1e-12, atol=1e-15)
+        np.testing.assert_allclose(values['g2'], whole(g2)[pick], rtol=1e-12, atol=1e-15)
+    assert np.isnan(wnd.terrain_at_points(ds, points, False, 1, lambda p: {'z': p[1:-1, 1:-1]})[0]['z'][0])
+    assert wnd._blockwise_nan(ds.slope, 'max') == pytest.approx(float(np.nanmax(ds.slope.values)))
+
+
+def test_setup_reads_the_dem_by_blocks(monkeypatch):
+    ds = rough_dem()
+    df = pd.DataFrame({'point_name': ['a', 'b', 'c', 'd'], 'x': 0., 'y': 0., 'slope': 0., 'aspect': 0.})
+    full = {t: wnd.setup(df.copy(), {'terrain': t, 'surface_blend': 1}, ds, True) for t in ('liston_elder', 'helbig')}
+    monkeypatch.setattr(wnd, 'BLOCK_CELLS', 100)
+    for t, key in [('liston_elder', 'curvature'), ('helbig', 'fine')]:
+        np.testing.assert_allclose(wnd.setup(df.copy(), {'terrain': t, 'surface_blend': 1}, ds, True)[key],
+                                   full[t][key], rtol=1e-12)
+    # the whole-grid functions and the setup agree
+    c = wnd.curvature(ds.elevation.values, 30., 500.)
+    means = pd.Series(c.ravel()).groupby(ds.point_name.values.ravel()).mean().reindex(df.point_name).values
+    np.testing.assert_allclose(full['liston_elder']['curvature'], means / (2 * np.nanmax(np.abs(c))), rtol=1e-12)
+
+
+def test_nearest_index_is_argmin():
+    rng = np.random.default_rng(3)
+    for coords in [np.arange(0., 300., 30.), np.arange(270., -1., -30.), np.array([5.])]:
+        values = np.r_[rng.uniform(-50, 350, 200), coords + 15., coords]
+        np.testing.assert_array_equal(wnd.nearest_index(coords, values),
+                                      np.abs(coords[:, None] - values[None, :]).argmin(axis=0))
