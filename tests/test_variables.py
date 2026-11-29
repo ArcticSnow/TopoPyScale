@@ -59,6 +59,9 @@ def test_wind_options_exports_and_features():
     assert tv.resolve(['ws']).plev == ['z', 'u', 'v']
     assert tv.resolve(['ws'], wind_blend=True).surf == ['u10', 'v10']
     assert tv.resolve(['ws'], wind_terrain=True).dem == {'slope', 'aspect'}
+    assert tv.resolve(['ws'], wind_terrain='liston_elder').dem == {'slope', 'aspect'}
+    n = tv.resolve(['u'], wind_terrain='helbig')
+    assert n.dem == set() and n.compute == {'u', 'v'} and n.plev == ['z', 'u', 'v'] and n.surf == ['u10', 'v10']
     n = tv.resolve(['t'], exports=[('fsm', ('t', 'q', 'p', 'ws', 'tp', 'SW', 'LW'))])
     assert n.targets == ['t', 'q', 'p', 'tp', 'ws', 'LW', 'SW'] and n.added == {'the fsm export':
                                                                                  ['q', 'p', 'ws', 'tp', 'SW', 'LW']}
@@ -115,6 +118,8 @@ OPTIONS = {
     'wind': dict(wind={'terrain': 'liston_elder', 'blend': np.array([0.3, 0.5, 0.1]),
                        'curvature': np.array([0.1, -0.2, 0.3]), 'slope_scale': 1.2, 'slope_weight': 0.58,
                        'curvature_weight': 0.42}),
+    'wind_helbig': dict(wind={'terrain': 'helbig', 'blend': np.array([0.3, 0.5, 0.1]),
+                              'fine': np.array([1.2, 0.8, 1.0])}),
 }
 
 

@@ -87,7 +87,7 @@ toposcale:
   SW_terrain_albedo: 0                    # (optional) albedo of the surrounding terrain reflecting shortwave to the point (output SW_terrain). 0: off. Default 0
   wind_downscaling:                       # (optional) wind options, applied to the pressure-level wind at the point. Default: none
     surface_blend: 0                      # weight of the ERA5 10 m wind (fetched with the surface fields when > 0): 0 (off), a value in [0, 1], or surface_effect (terrain weight of surface_effect). Default 0
-    terrain: none                         # none or liston_elder (MicroMet slope and curvature factors). Default none
+    terrain: none                         # none, liston_elder (MicroMet slope and curvature factors) or helbig (Helbig et al. 2017 factor of the 10 m wind; needs surface_blend). Default none
     slope_weight: 0.58                    # (optional) MicroMet slope weight. Default 0.58
     curvature_weight: 0.42                # (optional) MicroMet curvature weight. Default 0.42
     curvature_length: 500                 # (optional) MicroMet curvature length scale [m]. Default 500

@@ -79,6 +79,9 @@ def test_numbers_where_a_choice_or_a_number_is_accepted():
     cs.load_config(minimal(toposcale={'wind_downscaling': {'surface_blend': 'surface_effect'}}))
     with pytest.raises(cs.ConfigError, match='surface_blend: 1.5 is above 1'):
         cs.load_config(minimal(toposcale={'wind_downscaling': {'surface_blend': 1.5}}))
+    with pytest.raises(ValueError, match='helbig downscales the ERA5 10 m wind'):
+        cs.load_config(minimal(toposcale={'wind_downscaling': {'terrain': 'helbig'}}))
+    cs.load_config(minimal(toposcale={'wind_downscaling': {'terrain': 'helbig', 'surface_blend': 'surface_effect'}}))
 
 
 def test_python_objects_pass_unchecked():

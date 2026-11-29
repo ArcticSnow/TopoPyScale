@@ -495,7 +495,8 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
             Default: fixed terrain temperature, isotropic diffuse, no reflection
         wind (dict): wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],
             surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight',
-            'curvature_weight'. None: pressure-level wind
+            'curvature_weight', or 'helbig' with 'fine' (point,), the factor of the 10 m wind in the blend. None:
+            pressure-level wind
         compute (set): variables to compute (variables.resolve().compute): plev, surf, points and solar need only
             hold what they take. None: all of them. Each variable is computed by the same equations either way
 
@@ -524,8 +525,10 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
     if wind is not None and wants('u', 'v', 'ws', 'wd'):
         if wind.get('blend') is not None:
             w = np.asarray(wind['blend'], dtype=float)[None, :]
-            out['u'] = out['u'] + w * (surf['u10'] - out['u'])
-            out['v'] = out['v'] + w * (surf['v10'] - out['v'])
+            # helbig: the 10 m wind downscaled to the terrain of the point (the pressure-level wind is already exposed)
+            x = np.asarray(wind['fine'], dtype=float)[None, :] if wind.get('terrain') == 'helbig' else 1.
+            out['u'] = out['u'] + w * (x * surf['u10'] - out['u'])
+            out['v'] = out['v'] + w * (x * surf['v10'] - out['v'])
         if wind.get('terrain') == 'liston_elder':
             out['u'], out['v'] = wind_terrain(out['u'], out['v'], points['slope'], points['aspect'],
                                               wind['curvature'], wind['slope_scale'], wind['slope_weight'],

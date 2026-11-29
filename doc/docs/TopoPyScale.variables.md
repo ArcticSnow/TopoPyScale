@@ -65,7 +65,7 @@ resolve(
     surface_effect=False,
     diagnostics=False,
     wind_blend=False,
-    wind_terrain=False,
+    wind_terrain='none',
     direct_diffuse='empirical',
     terrain_albedo=False,
     exports=(),
@@ -83,7 +83,8 @@ What it takes to downscale the target variables.
  - <b>`surface_effect`</b> (bool):  toposcale.surface_effect corrects t and q (method redcapp or dreamit) 
  - <b>`diagnostics`</b> (bool):  the surface-effect diagnostics (t_pl, dT_surf, dTd_surf) are stored with t, q or LW,  with or without the correction 
  - <b>`wind_blend`</b> (bool):  wind blended with the ERA5 10 m wind 
- - <b>`wind_terrain`</b> (bool):  wind corrected by the slope and curvature (liston_elder) 
+ - <b>`wind_terrain`</b> (str):  terrain modification of the wind (none; liston_elder: slope and aspect of the points; 
+ - <b>`helbig`</b>:  the 10 m wind). True: liston_elder 
  - <b>`direct_diffuse`</b> (str):  'era5': the direct/diffuse split of the shortwave from the ERA5 direct radiation 
  - <b>`terrain_albedo`</b> (bool):  the terrain reflects shortwave (SW_terrain stored with the shortwave) 
  - <b>`exports`</b> (iterable):  (name, variables it needs) of the exports of the project 
@@ -97,7 +98,7 @@ What it takes to downscale the target variables.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/variables.py#L200"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/variables.py#L202"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `from_config`
 
@@ -203,8 +204,3 @@ describe()
 Lines saying what the targets take. 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._

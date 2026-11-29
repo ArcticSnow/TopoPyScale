@@ -1,5 +1,6 @@
 """
-Wind downscaling options: blending with the ERA5 10 m wind, and the terrain modification of MicroMet.
+Wind downscaling options: blending with the ERA5 10 m wind, and the terrain modification of MicroMet or of Helbig et
+al. (2017).
 
 TopoSCALE takes the wind of the pressure levels at the elevation of the point: free-atmosphere wind, without the
 drag of the surface. Two options change it, alone or together (config toposcale.wind_downscaling):
@@ -19,12 +20,28 @@ drag of the surface. Two options change it, alone or together (config toposcale.
   over the length scale eta, both scaled to [-0.5, 0.5] over the DEM: Os by twice the steepest slope of the DEM, Oc
   by twice its largest absolute curvature. gs = 0.58, gc = 0.42 and eta = 500 m are the values of MicroMet and
   SnowModel.
+- terrain: helbig, the downscaling of Helbig et al. (2017, J. Geophys. Res. Atmos. 122, 651-667,
+  doi:10.1002/2016JD025593, eqs. 5-6), fitted on ARPS wind fields over 7232 Gaussian random topographies (neutral
+  stratification). It scales the speed of the ERA5 10 m wind in the blend, not its direction:
+
+      u = u_pl + w (X u10 - u_pl), and the same for v
+
+  X redistributes a near-surface wind of the coarse grid over the resolved terrain, from the Laplacian of the
+  elevations lap = (sum of the 4 neighbours - 4 z) / (4 h) and the mean square slope mu = sqrt((dz/dx^2 + dz/dy^2)
+  / 2) of the cell, both over h = 30 m, the cell size of the fit (the nearest multiple of the DEM cell): ridges
+  (lap < 0) faster, hollows slower, steep slopes slower. A cluster takes the mean of X over its cells. The
+  pressure-level wind is left as it is: taken at the elevation of the point, it is already the wind of exposed
+  terrain, and X would count the exposure twice (at Weissfluhjoch, January 2020, X = 1.5 brings its mean of 5.6 m s-1
+  to 8.5, against 5.2 measured). The subgrid factor of the paper (eqs. 3-4, the drag of the terrain unresolved by
+  the coarse model) is not applied: the ERA5 10 m wind already has the drag of the unresolved orography of the IFS
+  (turbulent orographic form drag, since cycle 31r1). helbig needs the blend: surface_blend 1 is the method of the
+  paper; surface_effect keeps the free-atmosphere wind on exposed points.
 
 Config:
     toposcale:
       wind_downscaling:
         surface_blend: 0            # weight of the ERA5 10 m wind: 0 (off), a value in [0, 1], or surface_effect
-        terrain: none               # none or liston_elder
+        terrain: none               # none, liston_elder or helbig
         slope_weight: 0.58          # gs
         curvature_weight: 0.42      # gc
         curvature_length: 500       # eta [m]
@@ -35,7 +52,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-TERRAIN_METHODS = ('none', 'liston_elder')
+TERRAIN_METHODS = ('none', 'liston_elder', 'helbig')
+# options of downscale_block(wind=...) given per point, sliced with the point blocks
+POINT_KEYS = ('blend', 'curvature', 'fine')
+# Helbig et al. (2017): cell size of the fit [m], and the constants of eq. 6
+HELBIG_DX = 30.
+HELBIG_FINE = (17.0393, 0.737, 1.0234, 0.3794, 1.9821)
 DEFAULTS = {'surface_blend': 0., 'terrain': 'none', 'slope_weight': 0.58, 'curvature_weight': 0.42,
             'curvature_length': 500.}
 # ERA5 10 m wind, fetched with the surface fields when surface_blend is on
@@ -61,6 +83,10 @@ def config(cfg):
     cfg['terrain'] = str(cfg['terrain'] or 'none').lower()
     if cfg['terrain'] not in TERRAIN_METHODS:
         raise ValueError(f'wind_downscaling.terrain {cfg["terrain"]} not supported, use {" or ".join(TERRAIN_METHODS)}')
+    if cfg['terrain'] == 'helbig' and cfg['surface_blend'] == 0:
+        raise ValueError('wind_downscaling.terrain: helbig downscales the ERA5 10 m wind of the blend: set '
+                         'surface_blend to 1 (the method of Helbig et al. 2017), or to surface_effect to keep the '
+                         'free-atmosphere wind on exposed points')
     return cfg
 
 
@@ -99,17 +125,70 @@ def curvature(z, dx, eta):
     return np.where(np.isfinite(z), c, np.nan)
 
 
+def helbig_terrain(z, dx, spacing=HELBIG_DX):
+    """
+    Terrain parameters of Helbig et al. (2017, eqs. 2 and 5) on a grid, over the cell size of the fit: the
+    dimensionless Laplacian lap = (z(x-h) + z(x+h) + z(y-h) + z(y+h) - 4 z) / (4 h) and the squared gradient
+    g2 = dz/dx^2 + dz/dy^2 (centred differences), with h the multiple of the DEM cell nearest to spacing. Neighbours
+    beyond the edge take the value of the edge.
+
+    Args:
+        z (array): elevation [m], (y, x), NaN for no data
+        dx (float): cell size [m]
+        spacing (float): cell size of the fit [m] (30 m)
+
+    Returns:
+        lap, g2 (arrays (y, x), NaN where z is), h [m]
+    """
+    k = max(1, int(round(spacing / abs(dx))))
+    h = k * abs(dx)
+    valid = np.isfinite(z)
+    zf = np.where(valid, z, np.nanmean(z))
+    p = np.pad(zf, k, mode='edge')
+    ny, nx = zf.shape
+    north, south = p[:ny, k:k + nx], p[2 * k:2 * k + ny, k:k + nx]
+    west, east = p[k:k + ny, :nx], p[k:k + ny, 2 * k:2 * k + nx]
+    lap = (north + south + west + east - 4 * zf) / (4 * h)
+    g2 = ((east - west) / (2 * h)) ** 2 + ((north - south) / (2 * h)) ** 2
+    return np.where(valid, lap, np.nan), np.where(valid, g2, np.nan), h
+
+
+def helbig_fine(lap, mu):
+    """
+    Downscaling factor of Helbig et al. (2017, eq. 6), X = (1 - a lap / (1 + a |lap|^b)) c / (1 + d mu^e), floored
+    at 0 (reached for lap above about 1, far beyond the fit, |lap| < 0.3).
+
+    Args:
+        lap: Laplacian of the elevations (helbig_terrain), positive in hollows
+        mu: mean square slope of the cell, sqrt(g2 / 2)
+    """
+    a, b, c, d, e = HELBIG_FINE
+    lap, mu = np.asarray(lap, dtype=float), np.asarray(mu, dtype=float)
+    return np.maximum((1 - a * lap / (1 + a * np.abs(lap) ** b)) * c / (1 + d * mu ** e), 0.)
+
+
+def _per_point(values, ds_param, df, per_cluster, labels=None):
+    """Values of the DEM grid at the points: mean over the cells of each cluster, or the cell of each point."""
+    if per_cluster and 'point_name' in ds_param:
+        if labels is None:
+            labels = np.asarray(ds_param.point_name.transpose('y', 'x').values).ravel().astype(str)
+        return pd.Series(np.asarray(values).ravel()).groupby(labels).mean().reindex(df.point_name.astype(str)).values
+    iy = np.abs(ds_param.y.values[:, None] - df.y.values[None, :]).argmin(axis=0)
+    ix = np.abs(ds_param.x.values[:, None] - df.x.values[None, :]).argmin(axis=0)
+    return np.asarray(values)[iy, ix]
+
+
 def setup(df, cfg, ds_param, per_cluster, surface=None):
     """
     Terrain parameters of the points for the wind options, and the argument wind of toposcale_core.downscale_block.
 
     Args:
-        df (dataframe): df_centroids (point_name, x, y, slope, aspect); the column wind_curvature is added in place
-            for liston_elder
+        df (dataframe): df_centroids (point_name, x, y, slope, aspect); columns added in place: wind_curvature for
+            liston_elder, wind_fine (X), wind_laplacian and wind_mu for helbig
         cfg (dict): config toposcale.wind_downscaling
         ds_param (dataset): DEM parameters (elevation, slope on the DEM grid, and point_name for clusters)
-        per_cluster (bool): curvature of a point = mean over the cells of its cluster (toposub), else the cell of
-            the point
+        per_cluster (bool): terrain factor of a point = mean over the cells of its cluster (toposub), else the cell
+            of the point
         surface (dict): the surface-effect setup (surface_effect.setup), for surface_blend: surface_effect
 
     Returns:
@@ -136,14 +215,7 @@ def setup(df, cfg, ds_param, per_cluster, surface=None):
         c_scale = 2 * np.nanmax(np.abs(c))
         slope_scale = 2 * float(np.nanmax(ds_param.slope.values))
         c = c / c_scale if c_scale > 0 else np.zeros_like(c)
-        if per_cluster and 'point_name' in ds_param:
-            labels = np.asarray(ds_param.point_name.transpose('y', 'x').values).ravel().astype(str)
-            means = pd.Series(c.ravel()).groupby(labels).mean()
-            oc = means.reindex(df.point_name.astype(str)).values
-        else:
-            iy = np.abs(ds_param.y.values[:, None] - df.y.values[None, :]).argmin(axis=0)
-            ix = np.abs(ds_param.x.values[:, None] - df.x.values[None, :]).argmin(axis=0)
-            oc = c[iy, ix]
+        oc = _per_point(c, ds_param, df, per_cluster)
         if not np.isfinite(oc).all():
             raise ValueError('wind_downscaling: no DEM curvature at some points')
         df['wind_curvature'] = oc
@@ -152,7 +224,33 @@ def setup(df, cfg, ds_param, per_cluster, surface=None):
         logger.info(f'---> Wind: MicroMet terrain factors, scaled curvature from {oc.min():.2f} to {oc.max():.2f} '
                     f'(eta {cfg["curvature_length"]:g} m), steepest slope of the DEM '
                     f'{np.rad2deg(slope_scale / 2):.0f} deg')
+    if terrain == 'helbig':
+        out.update(_setup_helbig(df, ds_param, per_cluster))
     if 'blend' in out:
         logger.info(f'---> Wind: blended with the ERA5 10 m wind, weight from {out["blend"].min():.2f} to '
                     f'{out["blend"].max():.2f}')
     return out
+
+
+def _setup_helbig(df, ds_param, per_cluster):
+    """Downscaling factor X of Helbig et al. (2017) at the points, 'fine' (point,)."""
+    if ds_param is None or 'elevation' not in ds_param:
+        raise ValueError('wind_downscaling.terrain: helbig needs the DEM parameters (compute_dem_param)')
+    dx = float(np.abs(np.median(np.diff(ds_param.x.values))))
+    z = np.asarray(ds_param.elevation.transpose('y', 'x').values, dtype=float)
+    lap, g2, h = helbig_terrain(z, dx)
+    if h > 1.5 * HELBIG_DX:
+        logger.warning(f'wind_downscaling.terrain: helbig was fitted on {HELBIG_DX:g} m cells: the Laplacian and the '
+                       f'slopes of the {dx:g} m cells of the DEM are smoother, and the terrain factors weaker')
+    mu = np.sqrt(g2 / 2)
+    labels = (np.asarray(ds_param.point_name.transpose('y', 'x').values).ravel().astype(str)
+              if per_cluster and 'point_name' in ds_param else None)
+    fine = _per_point(helbig_fine(lap, mu), ds_param, df, per_cluster, labels)
+    if not np.isfinite(fine).all():
+        raise ValueError('wind_downscaling: no DEM elevation at some points')
+    df['wind_laplacian'] = _per_point(lap, ds_param, df, per_cluster, labels)
+    df['wind_mu'] = _per_point(mu, ds_param, df, per_cluster, labels)
+    df['wind_fine'] = fine
+    logger.info(f'---> Wind: downscaling factor of Helbig et al. (2017) on the 10 m wind, {fine.min():.2f} to '
+                f'{fine.max():.2f} (Laplacian over {h:g} m)')
+    return {'fine': fine.astype(float), 'spacing': float(h)}

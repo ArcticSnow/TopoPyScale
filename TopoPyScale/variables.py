@@ -111,7 +111,7 @@ def unknown(variables):
     return [v for v in targets_of(variables) if v not in KNOWN]
 
 
-def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend=False, wind_terrain=False,
+def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend=False, wind_terrain='none',
             direct_diffuse='empirical', terrain_albedo=False, exports=(), features=()):
     """
     What it takes to downscale the target variables.
@@ -122,7 +122,8 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
         diagnostics (bool): the surface-effect diagnostics (t_pl, dT_surf, dTd_surf) are stored with t, q or LW,
             with or without the correction
         wind_blend (bool): wind blended with the ERA5 10 m wind
-        wind_terrain (bool): wind corrected by the slope and curvature (liston_elder)
+        wind_terrain (str): terrain modification of the wind (none; liston_elder: slope and aspect of the points;
+            helbig: the 10 m wind). True: liston_elder
         direct_diffuse (str): 'era5': the direct/diffuse split of the shortwave from the ERA5 direct radiation
         terrain_albedo (bool): the terrain reflects shortwave (SW_terrain stored with the shortwave)
         exports (iterable): (name, variables it needs) of the exports of the project
@@ -131,6 +132,7 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
     Returns:
         Needs
     """
+    wind_terrain = {True: 'liston_elder', False: 'none', None: 'none'}.get(wind_terrain, wind_terrain)
     targets = targets_of(variables)
     bad = unknown(targets)
     if bad:
@@ -159,18 +161,18 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
         if v in compute:
             continue
         compute.add(v)
-        todo.extend(_rule(v, surface_effect, wind_blend or wind_terrain).uses)
+        todo.extend(_rule(v, surface_effect, wind_blend or wind_terrain != 'none').uses)
     plev, surf, dem, solar = set(), set(), set(), False
     for v in compute:
-        r = _rule(v, surface_effect, wind_blend or wind_terrain)
+        r = _rule(v, surface_effect, wind_blend or wind_terrain != 'none')
         plev.update(r.plev)
         surf.update(r.surf)
         dem.update(r.dem)
         solar = solar or r.solar
         if v in ('u', 'v'):
-            if wind_blend:
+            if wind_blend or wind_terrain == 'helbig':
                 surf.update(('u10', 'v10'))
-            if wind_terrain:
+            if wind_terrain == 'liston_elder':
                 dem.update(('slope', 'aspect'))
         if v in SHORTWAVE and direct_diffuse == 'era5':
             surf.add('fdir')
@@ -227,7 +229,7 @@ def from_config(config, exports=None):
                    surface_effect=str(se.get('method', 'none') or 'none').lower() != 'none',
                    diagnostics=bool(se.get('diagnostics')),
                    wind_blend=blend == 'surface_effect' or (not isinstance(blend, str) and blend > 0),
-                   wind_terrain=str(wind.get('terrain', 'none') or 'none').lower() == 'liston_elder',
+                   wind_terrain=str(wind.get('terrain', 'none') or 'none').lower(),
                    direct_diffuse=str(ts.direct_diffuse or 'empirical').lower(),
                    terrain_albedo=not isinstance(albedo, (int, float)) or albedo > 0,
                    exports=exports, features=features)

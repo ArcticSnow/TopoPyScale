@@ -598,8 +598,7 @@ Downscale one block of time steps for a set of points.
  - <b>`point, 'fixed'`</b>:  273.15 K, a value [K], or an array (time, point)), 'diffuse_model' ('isotropic' or 
  - <b>`'hay_davies'), 'albedo' (of the surrounding terrain, scalar or (time, point); 0`</b>:  no reflection). 
  - <b>`Default`</b>:  fixed terrain temperature, isotropic diffuse, no reflection 
- - <b>`wind`</b> (dict):  wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],  surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight', 
- - <b>`'curvature_weight'. None`</b>:  pressure-level wind 
+ - <b>`wind`</b> (dict):  wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],  surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight',  'curvature_weight', or 'helbig' with 'fine' (point,), the factor of the 10 m wind in the blend. None:  pressure-level wind 
  - <b>`compute`</b> (set):  variables to compute (variables.resolve().compute): plev, surf, points and solar need only 
  - <b>`hold what they take. None`</b>:  all of them. Each variable is computed by the same equations either way 
 
@@ -610,8 +609,3 @@ Downscale one block of time steps for a set of points.
  - <b>`dict of (time, point) arrays`</b>:  t, q, u, v, p, ws, wd, tp, precip_lapse_rate, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination; with surface, also t_pl, dT_surf, dTd_surf 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._

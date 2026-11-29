@@ -1183,7 +1183,8 @@ class Topoclass(object):
         wind = wnd.setup(df, self.config.toposcale.wind_downscaling, getattr(self.toposub, 'ds_param', None),
                          per_cluster=self.config.sampling.method.lower() in ('toposub', 'cluster', 'clusters'),
                          surface=surface)
-        if (surface is not None and surface.get('weight') is not None) or (wind is not None and 'curvature' in wind):
+        if (surface is not None and surface.get('weight') is not None) or \
+                (wind is not None and wind.get('terrain', 'none') != 'none'):
             df.to_pickle(self.config.outputs.path / self.config.outputs.file.df_centroids)
         point_block, time_block = self.config.toposcale.point_block, self.config.toposcale.time_block
         span = None

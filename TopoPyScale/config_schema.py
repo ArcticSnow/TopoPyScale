@@ -116,7 +116,7 @@ SCHEMA = {
     'toposcale.save_solar_geometry': Key(False, (bool,)),
     'toposcale.wind_downscaling.surface_blend': Key(WIND['surface_blend'], NUMBER + (str,), choices=('surface_effect',),
                                                     minimum=0, maximum=1),
-    'toposcale.wind_downscaling.terrain': Key(WIND['terrain'], (str,), choices=('none', 'liston_elder')),
+    'toposcale.wind_downscaling.terrain': Key(WIND['terrain'], (str,), choices=('none', 'liston_elder', 'helbig')),
     'toposcale.wind_downscaling.slope_weight': Key(WIND['slope_weight'], NUMBER),
     'toposcale.wind_downscaling.curvature_weight': Key(WIND['curvature_weight'], NUMBER),
     'toposcale.wind_downscaling.curvature_length': Key(WIND['curvature_length'], NUMBER, minimum=0),
@@ -321,6 +321,11 @@ def _check(cfg):
     store = _get(cfg, 'outputs.file.zarr_store')
     if isinstance(store, str) and not store.endswith('.zarr'):
         problems.append(f'outputs.file.zarr_store: {store!r} must end with .zarr')
+    wind = 'toposcale.wind_downscaling'
+    terrain, blend = _get(cfg, f'{wind}.terrain'), _get(cfg, f'{wind}.surface_blend')
+    if str(terrain).lower() == 'helbig' and not isinstance(blend, str) and not blend:
+        problems.append('toposcale.wind_downscaling.terrain: helbig downscales the ERA5 10 m wind of the blend: set '
+                        'surface_blend to 1 (the method of Helbig et al. 2017), or to surface_effect')
     problems += _check_exports(_get(cfg, 'outputs.exports'))
     problems += _check_variables(_get(cfg, 'outputs.variables'))
     return problems

@@ -35,6 +35,7 @@ from TopoPyScale import solar_geom as sg
 from TopoPyScale.toposcale_core import PRECIP_LAPSE_MAX_FACTOR
 from TopoPyScale.provenance import ranges as _runs
 from TopoPyScale import variables as tv
+from TopoPyScale import wind as wnd
 import logging
 
 logger = logging.getLogger(__name__)
@@ -212,7 +213,7 @@ class ClimateDownscaler:
             varout, surface_effect=surface_effect is not None and surface_effect.get('weight') is not None,
             diagnostics=surface_effect is not None and bool(surface_effect.get('diagnostics')),
             wind_blend=wind is not None and wind.get('blend') is not None,
-            wind_terrain=wind is not None and wind.get('terrain') == 'liston_elder',
+            wind_terrain='none' if wind is None else wind.get('terrain', 'none'),
             direct_diffuse=self.direct_diffuse, terrain_albedo=isinstance(albedo, xr.DataArray) or albedo > 0)
         self.plev_vars, self.surf_vars = self.needs.plev, self.needs.surf
         missing = [v for v in self.plev_vars + self.surf_vars if v not in self.ERA]
@@ -374,7 +375,7 @@ class ClimateDownscaler:
         """Wind options of points p0:p1."""
         if self.wind is None:
             return None
-        return {k: (v[p0:p1] if k in ('blend', 'curvature') and v is not None else v) for k, v in self.wind.items()}
+        return {k: (v[p0:p1] if k in wnd.POINT_KEYS and v is not None else v) for k, v in self.wind.items()}
 
     def _radiation(self, p0, p1, t0, t1):
         """Radiation options of points p0:p1 and time steps t0:t1."""

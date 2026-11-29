@@ -1,4 +1,7 @@
-"""Wind options: blending with the ERA5 10 m wind, MicroMet terrain factors (Liston and Elder, 2006)."""
+"""
+Wind options: blending with the ERA5 10 m wind, MicroMet terrain factors (Liston and Elder, 2006), subgrid and
+downscaling factors of Helbig et al. (2017).
+"""
 import contextlib
 import io
 
@@ -80,7 +83,7 @@ def test_setup_scales_and_samples_the_curvature():
     surface = {'weight': np.array([1.3, 0.4])}
     np.testing.assert_allclose(wnd.setup(df, {'surface_blend': 'surface_effect'}, None, False, surface)['blend'],
                                [1., 0.4])
-    for bad, msg in [({'surface_blend': 1.5}, r'\[0, 1\]'), ({'terrain': 'helbig'}, 'not supported'),
+    for bad, msg in [({'surface_blend': 1.5}, r'\[0, 1\]'), ({'terrain': 'winstral'}, 'not supported'),
                      ({'surface_blend': 'surface_effect'}, 'needs toposcale.surface_effect'),
                      ({'curvature': 1}, 'Unknown')]:
         with pytest.raises(ValueError, match=msg):
@@ -139,3 +142,88 @@ def test_fetcher_adds_the_10m_wind_for_the_blend(tmp_path, monkeypatch):
     with contextlib.redirect_stdout(io.StringIO()):
         fe.FetchERA5(config).go_fetch('all')
     assert seen['surf_variables'] == es.SURF_VARIABLES + [wnd.U10, wnd.V10]
+
+
+# ------------------------------------------------------------------------------------------- Helbig et al. (2017)
+def test_helbig_fine_factor():
+    a, b, c, d, e = wnd.HELBIG_FINE
+    assert wnd.helbig_fine(0., 0.) == pytest.approx(c)                     # flat open ground
+    ridge, hollow = wnd.helbig_fine([-0.1, 0.1], 0.3)
+    assert ridge > c / (1 + d * 0.3 ** e) > hollow
+    np.testing.assert_allclose(ridge, (1 + a * 0.1 / (1 + a * 0.1 ** b)) * c / (1 + d * 0.3 ** e))
+    assert wnd.helbig_fine(0., 1.5) < wnd.helbig_fine(0., 0.5)               # steep slopes slower
+    assert wnd.helbig_fine(2., 0.) == 0.                                     # floored far beyond the fit
+
+
+def test_helbig_terrain_of_bowl_plane_and_fine_dem():
+    x = np.arange(-600., 601., 10.)
+    xx, yy = np.meshgrid(x, -x)
+    lap, g2, h = wnd.helbig_terrain(2e-4 * (xx ** 2 + yy ** 2), 10.)
+    # 30 m over a 10 m DEM; the Laplacian 4 A of the bowl times h / 4
+    assert h == 30. and np.allclose(lap[5:-5, 5:-5], 2e-4 * 30.)
+    lap, g2, h = wnd.helbig_terrain(0.3 * xx + 0.4 * yy, 10.)
+    np.testing.assert_allclose(lap[5:-5, 5:-5], 0., atol=1e-12)
+    np.testing.assert_allclose(g2[5:-5, 5:-5], 0.25)
+    assert wnd.helbig_terrain(xx, 90.)[2] == 90.
+    z = 0.3 * xx
+    z[0, 0] = np.nan
+    assert np.isnan(wnd.helbig_terrain(z, 10.)[0][0, 0])
+
+
+def test_setup_helbig(caplog):
+    df = pd.DataFrame({'point_name': ['top', 'foot'], 'x': [1500., 300.], 'y': [1500., 300.],
+                       'slope': [0., 0.], 'aspect': [0., 0.]})
+    cfg = {'terrain': 'helbig', 'surface_blend': 1}
+    out = wnd.setup(df, cfg, dem_param(), per_cluster=False)
+    np.testing.assert_allclose(out['blend'], 1.)
+    assert out['fine'][0] > wnd.HELBIG_FINE[2] > out['fine'][1] > 0.95    # hilltop faster; foot: almost flat
+    assert {'wind_fine', 'wind_laplacian', 'wind_mu'} <= set(df.columns) and df.wind_laplacian[0] < 0
+    clusters = wnd.setup(df.copy(), cfg, dem_param(['top', 'foot']), per_cluster=True)
+    assert clusters['fine'][0] < out['fine'][0]
+    with pytest.raises(ValueError, match='needs the DEM parameters'):
+        wnd.setup(df, cfg, None, False)
+    with pytest.raises(ValueError, match='set surface_blend'):
+        wnd.setup(df, {'terrain': 'helbig'}, dem_param(), False)
+    coarse = dem_param().coarsen(x=3, y=3, boundary='trim').mean()
+    with caplog.at_level('WARNING'):
+        wnd.setup(df.copy(), cfg, coarse, False)
+    assert 'fitted on 30 m cells' in caplog.text
+
+
+def test_downscaler_downscales_the_10m_wind(case, tmp_path):
+    path = store(case, tmp_path / 'w.zarr')
+    ref = run(case, path, tmp_path, 'ref.zarr', None)
+    out = run(case, path, tmp_path, 'helbig.zarr', {'terrain': 'helbig', 'blend': np.array([1.]),
+                                                    'fine': np.array([1.3])})
+    np.testing.assert_allclose(out.u, 1.3, rtol=1e-5)
+    np.testing.assert_allclose(out.v, -2.6, rtol=1e-5)
+    assert out.attrs['wind_terrain'] == 'helbig'
+    # with a partial blend, the pressure-level wind is kept as it is
+    out = run(case, path, tmp_path, 'half.zarr', {'terrain': 'helbig', 'blend': np.array([0.5]),
+                                                  'fine': np.array([1.3])})
+    np.testing.assert_allclose(out.u, 0.5 * ref.u + 0.5 * 1.3, rtol=1e-4, atol=1e-5)
+    np.testing.assert_allclose(out.v, 0.5 * ref.v - 0.5 * 2.6, rtol=1e-4, atol=1e-5)
+
+
+def test_a_project_switched_to_helbig_scales_its_10m_wind(case, tmp_path):
+    from TopoPyScale.topoclass import Topoclass
+    cfg = syn.write_project(case, tmp_path)
+    for f in (tmp_path / 'inputs' / 'climate' / 'yearly').glob('SURF_*.nc'):
+        with xr.open_dataset(f) as ds:
+            ds = ds.load()
+        ds['u10'], ds['v10'] = ds.t2m * 0 + 1., ds.t2m * 0 - 2.
+        ds.to_netcdf(f)
+    store_path = tmp_path / 'outputs' / 'downscaled' / 'down.zarr'
+    over = {'outputs.variables': ['ws'], 'toposcale.wind_downscaling.surface_blend': 1}
+    quiet(quiet(Topoclass, cfg, overrides=over).run, until='downscaling')
+    with xr.open_zarr(store_path) as ds:
+        np.testing.assert_allclose(ds.ws, np.sqrt(5.), rtol=1e-5)
+    mp = quiet(Topoclass, cfg, overrides={**over, 'toposcale.wind_downscaling.terrain': 'helbig'})
+    assert mp.status().loc['downscaling', 'state'] != 'up to date'
+    quiet(mp.run, until='downscaling')
+    df = pd.read_pickle(tmp_path / 'outputs' / 'df_centroids.pck').set_index('point_name')
+    with xr.open_zarr(store_path) as ds:
+        assert ds.attrs['wind_terrain'] == 'helbig'
+        fine = df.wind_fine.to_xarray().sel(point_name=ds.point_name)
+        np.testing.assert_allclose(ds.ws.load(), np.sqrt(5.) * fine.broadcast_like(ds.ws), rtol=1e-5)
+    assert np.all(df.wind_fine > 0) and np.ptp(df.wind_fine) > 0.01
