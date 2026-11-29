@@ -203,13 +203,13 @@ def interpolate_vertical(plev, elevation, level_hpa):
     hypsometric equation. When a point is below the lowest pressure level, the lowest level is used (per time step).
 
     Args:
-        plev (dict): 'z' (geopotential height, m), 't', 'q', 'u', 'v', each (time, level, point).
+        plev (dict): 'z' (geopotential height, m), and any of 't', 'q', 'u', 'v', each (time, level, point).
             Levels sorted by increasing pressure (the last level is the lowest in altitude)
         elevation (array): point elevation [m], (point,)
         level_hpa (array): pressure of the levels [hPa], (level,)
 
     Returns:
-        dict: 't', 'q', 'u', 'v', 'p' (Pa), each (time, point)
+        dict: those of 't', 'q', 'u', 'v' in plev, and 'p' (Pa) with 't', each (time, point)
     """
     z = plev['z']
     nlev = z.shape[1]
@@ -228,9 +228,10 @@ def interpolate_vertical(plev, elevation, level_hpa):
     with np.errstate(invalid='ignore', divide='ignore'):
         w_bot = np.where(k < nlev, d_top / (d_top + d_bot), 0.)
     w_top = 1. - w_bot
-    out = {v: take(plev[v], bot) * w_bot + take(plev[v], top) * w_top for v in ['t', 'q', 'u', 'v']}
-    p_top = np.asarray(level_hpa, dtype=float)[top[:, 0, :]] * 100.
-    out['p'] = p_top * np.exp(-(elevation - z_top) / (0.5 * (take(plev['t'], top) + out['t']) * R / G))
+    out = {v: take(plev[v], bot) * w_bot + take(plev[v], top) * w_top for v in ['t', 'q', 'u', 'v'] if v in plev}
+    if 't' in plev:
+        p_top = np.asarray(level_hpa, dtype=float)[top[:, 0, :]] * 100.
+        out['p'] = p_top * np.exp(-(elevation - z_top) / (0.5 * (take(plev['t'], top) + out['t']) * R / G))
     return out
 
 
@@ -468,7 +469,7 @@ def shortwave(ssrd, sp, p, solar, slope, aspect, svf, shade, acc_seconds=3600., 
 # ---------------------------------------------------------------------------------------------------------------------
 def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h, lw_terrain_flag,
                     precip_lapse_rate_flag, precip_lapse_rate_max_factor=PRECIP_LAPSE_MAX_FACTOR, surface=None,
-                    acc_hours=1, radiation=None, wind=None):
+                    acc_hours=1, radiation=None, wind=None, compute=None):
     """
     Downscale one block of time steps for a set of points.
 
@@ -494,17 +495,25 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
             Default: fixed terrain temperature, isotropic diffuse, no reflection
         wind (dict): wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],
             surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight',
-            'curvature_weight'. None: pressure-level wind
+            'curvature_weight', or 'helbig' with 'fine' (point,), the factor of the 10 m wind in the blend. None:
+            pressure-level wind
+        compute (set): variables to compute (variables.resolve().compute): plev, surf, points and solar need only
+            hold what they take. None: all of them. Each variable is computed by the same equations either way
 
     Returns:
         dict of (time, point) arrays: t, q, u, v, p, ws, wd, tp, precip_lapse_rate, w, vp, cse, LW,
         SW, SW_direct, SW_diffuse, cos_illumination; with surface, also t_pl, dT_surf, dTd_surf
     """
-    plev = dict(plev, z=plev['z'] / G)
+    def wants(*names):
+        return compute is None or not compute.isdisjoint(names)
+
     elev = points['elevation']
-    out = interpolate_vertical(plev, elev, level_hpa)
-    t_lw, q_lw = out['t'], out['q']
-    if surface is not None:
+    out = {}
+    if 'z' in plev:
+        plev = dict(plev, z=plev['z'] / G)
+        out = interpolate_vertical(plev, elev, level_hpa)
+    t_lw, q_lw = out.get('t'), out.get('q')
+    if surface is not None and wants('t', 'q', 't_pl', 'dT_surf', 'dTd_surf'):
         out['t_pl'] = out['t']
         out['dT_surf'], out['dTd_surf'] = surface_signal(plev, surf, level_hpa)
         if surface.get('weight') is not None:
@@ -513,31 +522,39 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
                                                     surface['weight'], beta, surface.get('dewpoint', True))
             if surface.get('lw_consistent', True):
                 t_lw, q_lw = out['t'], out['q']
-    if wind is not None:
+    if wind is not None and wants('u', 'v', 'ws', 'wd'):
         if wind.get('blend') is not None:
             w = np.asarray(wind['blend'], dtype=float)[None, :]
-            out['u'] = out['u'] + w * (surf['u10'] - out['u'])
-            out['v'] = out['v'] + w * (surf['v10'] - out['v'])
+            # helbig: the 10 m wind downscaled to the terrain of the point (the pressure-level wind is already exposed)
+            x = np.asarray(wind['fine'], dtype=float)[None, :] if wind.get('terrain') == 'helbig' else 1.
+            out['u'] = out['u'] + w * (x * surf['u10'] - out['u'])
+            out['v'] = out['v'] + w * (x * surf['v10'] - out['v'])
         if wind.get('terrain') == 'liston_elder':
             out['u'], out['v'] = wind_terrain(out['u'], out['v'], points['slope'], points['aspect'],
                                               wind['curvature'], wind['slope_scale'], wind['slope_weight'],
                                               wind['curvature_weight'])
-    out['ws'], out['wd'] = wind_speed_direction(out['u'], out['v'])
-    out['tp'], out['precip_lapse_rate'] = precipitation(surf['tp'], elev[None, :] - surf['z_surf'] / G, months,
-                                                        tstep_h, precip_lapse_rate_flag, precip_lapse_rate_max_factor,
-                                                        acc_hours, points.get('lat'))
-    out['w'] = mixing_ratio(out['q'])
-    out['vp'] = vapor_pressure(out['p'], out['w'])
-    vp_surf = vapor_pressure(surf['sp'], mixing_ratio(q_from_dewpoint(surf['d2m'], surf['sp'])))
-    vp_lw = out['vp'] if q_lw is out['q'] else vapor_pressure(out['p'], mixing_ratio(q_lw))
+    if wants('ws', 'wd'):
+        out['ws'], out['wd'] = wind_speed_direction(out['u'], out['v'])
+    if wants('tp', 'precip_lapse_rate'):
+        out['tp'], out['precip_lapse_rate'] = precipitation(surf['tp'], elev[None, :] - surf['z_surf'] / G, months,
+                                                            tstep_h, precip_lapse_rate_flag,
+                                                            precip_lapse_rate_max_factor, acc_hours, points.get('lat'))
+    if wants('w', 'vp', 'LW', 'cse'):
+        out['w'] = mixing_ratio(out['q'])
+    if wants('vp', 'LW', 'cse'):
+        out['vp'] = vapor_pressure(out['p'], out['w'])
     acc_seconds = 3600. * acc_hours
     radiation = radiation or {}
-    t_terrain = radiation.get('lw_terrain_temperature', 'fixed')
-    if isinstance(t_terrain, str):
-        t_terrain = {'air': t_lw, 'fixed': T_TERRAIN}[t_terrain]
-    out['LW'], out['cse'] = longwave(t_lw, vp_lw, surf['t2m'], vp_surf, surf['strd'], points['svf'],
-                                     points['slope'], lw_terrain_flag, acc_seconds, t_terrain)
-    out.update(shortwave(surf['ssrd'], surf['sp'], out['p'], solar, points['slope'], points['aspect'],
-                         points['svf'], shade, acc_seconds, surf.get('fdir'),
-                         radiation.get('diffuse_model', 'isotropic'), radiation.get('albedo', 0.)))
+    if wants('LW', 'cse'):
+        vp_surf = vapor_pressure(surf['sp'], mixing_ratio(q_from_dewpoint(surf['d2m'], surf['sp'])))
+        vp_lw = out['vp'] if q_lw is out['q'] else vapor_pressure(out['p'], mixing_ratio(q_lw))
+        t_terrain = radiation.get('lw_terrain_temperature', 'fixed')
+        if isinstance(t_terrain, str):
+            t_terrain = {'air': t_lw, 'fixed': T_TERRAIN}[t_terrain]
+        out['LW'], out['cse'] = longwave(t_lw, vp_lw, surf['t2m'], vp_surf, surf['strd'], points['svf'],
+                                         points['slope'], lw_terrain_flag, acc_seconds, t_terrain)
+    if wants('SW', 'SW_direct', 'SW_diffuse', 'cos_illumination', 'SW_terrain'):
+        out.update(shortwave(surf['ssrd'], surf['sp'], out['p'], solar, points['slope'], points['aspect'],
+                             points['svf'], shade, acc_seconds, surf.get('fdir'),
+                             radiation.get('diffuse_model', 'isotropic'), radiation.get('albedo', 0.)))
     return out

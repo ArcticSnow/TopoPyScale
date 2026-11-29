@@ -136,6 +136,28 @@ $$
 
 with $\gamma_s = 0.58$ and $\gamma_c = 0.42$ (`slope_weight`, `curvature_weight`). Windward slopes and crests are faster, lee slopes and hollows slower. The wind turns towards the direction along the slope [@ryan1977]. The factor stays within about ±30 %, so it does not remove the excess of valley wind: the blending is the option for that.
 
+**Option `wind_downscaling.terrain: helbig`** [@helbig2017]. The downscaling of Helbig et al. (2017), fitted on wind fields of the ARPS model over 7232 Gaussian random topographies (neutral stratification) and tested on 308 Swiss stations. It scales the speed of the ERA5 10 m wind in the blend, not its direction:
+
+$$
+u = u_{pl} + w\,(X\,u_{10} - u_{pl}), \qquad v = v_{pl} + w\,(X\,v_{10} - v_{pl}),
+$$
+
+$$
+X = \left(1 - \frac{a\,\nabla^2 z}{1 + a\,\lvert\nabla^2 z\rvert^{b}}\right)\frac{c}{1 + d\,\mu^{e}},
+$$
+
+with $a = 17.0393$, $b = 0.737$, $c = 1.0234$, $d = 0.3794$, $e = 1.9821$ (their eq. 6). The terrain terms are those of the cell of the point:
+
+$$
+\nabla^2 z = \frac{z_W + z_E + z_S + z_N - 4z}{4h}, \qquad \mu = \sqrt{\tfrac{1}{2}\left[(\partial_x z)^2 + (\partial_y z)^2\right]},
+$$
+
+with the neighbours and the centred differences at the distance $h$, the multiple of the DEM cell nearest to 30 m, the cell size of the fit. On a DEM coarser than about 45 m, $\nabla^2 z$ and $\mu$ are smoother and $X$ weaker (a warning says so). Ridges ($\nabla^2 z < 0$) are faster, hollows slower, steep slopes slower; flat open ground gets $X = c$. $X$ is floored at 0, which it reaches for $\nabla^2 z$ above about 1, far beyond the fit ($\lvert\nabla^2 z\rvert < 0.3$). A cluster takes the mean of $X$ over its cells; `df_centroids` holds it as `wind_fine`, with `wind_laplacian` and `wind_mu`. The clustering features do not follow the 30 m Laplacian, which changes from cell to cell: on the 100 clusters of the Davos example (SRTM, 30 m), the clusters explain 3 % of the variance of $X$ over the cells (47 % for the MicroMet factor), and their $X$ spans 0.69 to 1.05, mostly the slope term, where the cells span 0.43 to 1.48 (1st to 99th percentile). The sheltering of a valley floor or the exposure of a crest is kept by points (`sampling.method: points`), not by clusters.
+
+$X$ redistributes a near-surface wind of the coarse grid, the COSMO 10 m wind in the paper. The pressure-level wind at the elevation of the point is already the wind of exposed terrain: $X$ would count the exposure twice. At Davos in January 2020, $X$ is 0.70 at DAV (valley floor) and 1.51 at WFJ (summit). Applied to the pressure-level wind, it gives mean speeds of 2.2 and 8.5 m s⁻¹, where 1.05 and 5.2 m s⁻¹ were measured, and 3.1 and 5.6 m s⁻¹ downscaled without it. `helbig` therefore needs `surface_blend`: 1 is the method of the paper, and `surface_effect` keeps the free-atmosphere wind on exposed points.
+
+The paper also parameterizes the drag of the terrain the coarse model does not resolve (their eqs. 3–4, a sky view factor of the coarse cell). It is not applied: the ERA5 10 m wind already has the drag of the orography the IFS does not resolve (turbulent orographic form drag, in the IFS since cycle 31r1; ERA5 uses cycle 41r2).
+
 ## Precipitation
 
 **Default.** The ERA5 precipitation of the window, interpolated horizontally, over the time step:
@@ -299,7 +321,7 @@ The weight $\tfrac{1}{2}(1 + \cos S)(1 - V_d)$ is the one of TopoSCALE. The refl
 | `q` | `toposcale.surface_effect.dewpoint` | `true`, `false` |
 | `LW` | `toposcale.surface_effect.lw_consistent` | `true`, `false` |
 | `u`, `v`, `ws`, `wd` | `toposcale.wind_downscaling.surface_blend` | `0`, a weight in [0, 1], `surface_effect` |
-| `u`, `v`, `ws`, `wd` | `toposcale.wind_downscaling.terrain` | `none`, `liston_elder` |
+| `u`, `v`, `ws`, `wd` | `toposcale.wind_downscaling.terrain` | `none`, `liston_elder`, `helbig` |
 | `tp` | `climate.precip_lapse_rate` | `false`, `true` |
 | `tp` | `climate.precip_lapse_rate_max_factor` | `5`, a value > 1 |
 | `SW*` | `toposcale.direct_diffuse` | `empirical`, `era5` |
@@ -309,3 +331,32 @@ The weight $\tfrac{1}{2}(1 + \cos S)(1 - V_d)$ is the one of TopoSCALE. The refl
 | `LW` | `toposcale.LW_terrain_contribution` | `false`, `true` |
 | `LW` | `toposcale.LW_terrain_temperature` | `air`, `fixed`, a temperature in K |
 | all fluxes | `climate.<source>.accumulation_window` | from the store, or a duration |
+
+## What each variable takes
+
+A project downscales the variables of `outputs.variables` (`all` by default), and those its exports read (`outputs.exports`: FSM, for instance, reads `t`, `q`, `p`, `ws`, `tp`, `SW` and `LW`). TopoPyScale follows the table below from these target variables (`TopoPyScale/variables.py`): it fetches only the ERA5 fields they take, computes the sky view factor and the horizons only if they need them, and downscales only them. A variable is computed by the same equations whatever the others: downscaled alone, it is the same, value for value, as downscaled with all the others.
+
+| Variable | Computed from | ERA5 pressure levels | ERA5 surface | DEM, at the points |
+|---|---|---|---|---|
+| `t`, `p` | | `z`, `t` | | elevation |
+| `q` | | `z`, `q` | | elevation |
+| `u`, `v` | | `z`, `u`, `v` (both with a wind option) | `u10`, `v10` with `surface_blend` | slope, aspect with `liston_elder`; the elevation of the DEM cells with `liston_elder` and `helbig` |
+| `ws`, `wd` | `u`, `v` | | | |
+| `w`, `vp` | `q` (and `p` for `vp`) | | | |
+| `tp`, `precip_lapse_rate` | | | `tp`, `z_surf` | elevation |
+| `LW`, `cse` | `t`, `q`, `p` | | `strd`, `t2m`, `d2m`, `sp` | svf, slope |
+| `SW`, `SW_direct`, `SW_diffuse`, `cos_illumination`, `SW_terrain` | `p` | | `ssrd`, `sp` (and `fdir` with `direct_diffuse: era5`) | slope, aspect, svf, **horizons**, solar geometry |
+
+With the surface effect (`surface_effect.method` redcapp or dreamit), `t` and `q` are corrected together, from `z`, `t`, `q` on the pressure levels and `z_surf`, `t2m`, `d2m`, `sp`: each takes the other. Its diagnostics (`t_pl`, `dT_surf`, `dTd_surf`, with `surface_effect.diagnostics`) are stored with `t`, `q` or `LW`. `SW_terrain` is stored with the shortwave when `SW_terrain_albedo` is above 0. The clustering features add their DEM parameters (the default ones include the sky view factor).
+
+`topopyscale check` lists what the target variables of a project take:
+
+```text
+  what the target variables take:
+    downscaled: t
+    ERA5 pressure levels: z, t
+    ERA5 surface: none
+    DEM parameters: aspect, elevation, slope
+    horizons and solar geometry: not needed
+```
+

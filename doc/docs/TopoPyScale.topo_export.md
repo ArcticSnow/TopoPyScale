@@ -15,6 +15,8 @@ TODO;
 - **MUSA_VARS**
 - **MICROMET_HEADER**
 - **GEOTOP_HEADER**
+- **EXPORTS**
+- **EXPORT_VARIABLES**
 
 ---
 
@@ -564,6 +566,32 @@ The format of the file is in *.txt format.
 format is a text file with the following columns (coulumns can vary) 
 
 Date,AirT,WindS,WindDr,RelHum,Swglob,Swout,Lwin,Lwout,Iprec,AirPressure 01/09/2015 00:00,1.5,0.7,165,59,0,0,223.9,315.5,0,581.02897 01/09/2015 01:00,1.2,0.6,270,59,0,0,261.8,319,0,581.02897 01/09/2015 02:00,0.8,0.5,152,61,0,0,229.9,312.2,0,581.02897 01/09/2015 03:00,0.8,0.5,270,60,0,0,226.1,310.8,0,581.02897 01/09/2015 04:00,0.3,0.8,68,60,0,0,215.3,309.6,0,581.02897 01/09/2015 05:00,0.2,0.6,270,62,0,0,230.2,309.1,0,581.02897 01/09/2015 06:00,0.3,0.6,35,62,0,0,222.8,306.7,0,581.02897 01/09/2015 07:00,-0.2,0.3,270,65,0,0,210,305.5,0,581.02897 01/09/2015 08:00,0,0.6,52,59,114,23,218.3,312.3,0,581.02897 01/09/2015 09:00,1.9,1.5,176,57,173,35,220.2,322.8,0,581.02897 01/09/2015 10:00,3.4,1.9,183,47,331,67,245.8,372.6,0,581.02897 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_export.py#L1892"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+## <kbd>function</kbd> `parse_exports`
+
+```python
+parse_exports(value)
+```
+
+The exports of outputs.exports as (name, options) pairs. 
+
+
+
+**Args:**
+ 
+ - <b>`value`</b>:  None, a name ('fsm'), or a list of names and {name: {option: value}} items, e.g. 
+ - <b>`['netcdf', {'fsm'`</b>:  {'fname_format': 'FSM_*.txt'}}] 
+
+
+
+**Returns:**
+ 
+ - <b>`list`</b>:  (name, options) pairs, names in lower case 
 
 
 

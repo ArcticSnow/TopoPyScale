@@ -71,7 +71,8 @@ def test_config_check():
         'toposcale.surface_effect.method?',
         'clean_up.delete_tmp_dirs: renamed clean_up.rm_tmp_dirs']
     assert cc.check_config({'project': {'climate': 'era6'}, 'climate': {'era5': {}}}) == [
-        'project.climate is era6, but there is no climate.era6 section']
+        'project.climate is era6, but the climate section has era5: not read, the defaults of climate.era6 are used']
+    assert cc.check_config({'project': {'climate': 'era5'}}) == []     # no section: defaults
     with open(cc.REFERENCE) as f:
         assert cc.check_config(yaml.safe_load(f)) == []
 

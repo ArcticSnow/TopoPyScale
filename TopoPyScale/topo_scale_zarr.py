@@ -33,6 +33,9 @@ from TopoPyScale import topo_utils as tu
 from TopoPyScale import surface_effect as se
 from TopoPyScale import solar_geom as sg
 from TopoPyScale.toposcale_core import PRECIP_LAPSE_MAX_FACTOR
+from TopoPyScale.provenance import ranges as _runs
+from TopoPyScale import variables as tv
+from TopoPyScale import wind as wnd
 import logging
 
 logger = logging.getLogger(__name__)
@@ -123,6 +126,10 @@ class ClimateDownscaler:
         target_EPSG (int): EPSG code of x, y
         start_date, end_date (str): period to downscale (end_date included)
         tstep (str): '1h', '3h' or '6h'
+        times (DatetimeIndex): time steps to downscale, instead of start_date and end_date: a part of an existing
+            store (see time_offset)
+        time_offset (int): position of the first time step in the output store, which already exists and covers the
+            time steps (see extend_store). 0 for a store created by setup_output_store()
         varout (list): variables to store, default varout_default
         interp_method (str): 'idw' or 'linear'
         lw_terrain_flag (bool): add the longwave emitted by the surrounding terrain
@@ -187,7 +194,9 @@ class ClimateDownscaler:
                  lw_terrain_temperature='air',
                  diffuse_model='isotropic',
                  terrain_albedo=0.,
-                 wind=None):
+                 wind=None,
+                 times=None,
+                 time_offset=0):
 
         store_name = store_name or 'down.zarr'
         if not str(store_name).endswith('.zarr'):
@@ -198,9 +207,16 @@ class ClimateDownscaler:
         if self.direct_diffuse not in DIRECT_DIFFUSE:
             raise ValueError(f'direct_diffuse {direct_diffuse} not supported, use {" or ".join(DIRECT_DIFFUSE)}')
         self.wind = wind
-        self.surf_vars = SURF_VARS + (['fdir'] if self.direct_diffuse == 'era5' else []) \
-            + (['u10', 'v10'] if wind is not None and wind.get('blend') is not None else [])
-        missing = [v for v in PLEV_VARS + self.surf_vars if v not in self.ERA]
+        # what the variables to store take (variables.py): ERA5 fields, DEM parameters, solar geometry
+        albedo = 0. if terrain_albedo is None else terrain_albedo
+        self.needs = tv.resolve(
+            varout, surface_effect=surface_effect is not None and surface_effect.get('weight') is not None,
+            diagnostics=surface_effect is not None and bool(surface_effect.get('diagnostics')),
+            wind_blend=wind is not None and wind.get('blend') is not None,
+            wind_terrain='none' if wind is None else wind.get('terrain', 'none'),
+            direct_diffuse=self.direct_diffuse, terrain_albedo=isinstance(albedo, xr.DataArray) or albedo > 0)
+        self.plev_vars, self.surf_vars = self.needs.plev, self.needs.surf
+        missing = [v for v in self.plev_vars + self.surf_vars if v not in self.ERA]
         if missing:
             hint = ''
             if 'fdir' in missing:
@@ -210,15 +226,22 @@ class ClimateDownscaler:
                 hint += (' (wind_downscaling.surface_blend needs the ERA5 10 m wind: run get_era5() with the option '
                          'set to add it)')
             raise ValueError(f'Variables {missing} missing from the ERA5 store {era5_zarr_path}{hint}')
-        self.ERA = self.ERA.sortby('level')  # level=-1 must be the lowest in altitude
-        self.level_hpa = self.ERA.level.values.astype(float)
+        if 'level' in self.ERA.dims:
+            self.ERA = self.ERA.sortby('level')  # level=-1 must be the lowest in altitude
+            self.level_hpa = self.ERA.level.values.astype(float)
+        else:
+            self.level_hpa = np.array([])
 
         tstep_dict = {'1h': 1, '3h': 3, '6h': 6}
         self.tstep_h = tstep_dict.get(tstep)
         if self.tstep_h is None:
             raise ValueError(f'tstep {tstep} not supported, use 1h, 3h or 6h')
-        self.tvec = pd.date_range(start_date, pd.to_datetime(end_date) + pd.to_timedelta('1D'), freq=tstep,
-                                  inclusive='left')
+        if times is not None:
+            self.tvec = pd.DatetimeIndex(times)
+        else:
+            self.tvec = pd.date_range(start_date, pd.to_datetime(end_date) + pd.to_timedelta('1D'), freq=tstep,
+                                      inclusive='left')
+        self.time_offset = int(time_offset)
         era_times = pd.DatetimeIndex(self.ERA.time.values)
         self.era_time_index = self._time_index(era_times, 'ERA5 store')
         self.acc_sum, self.acc_hours = accumulation(era_times, self.ERA.attrs, self.tstep_h)
@@ -250,17 +273,27 @@ class ClimateDownscaler:
         transformer = Transformer.from_crs('epsg:4326', f'epsg:{target_EPSG}', always_xy=True)
         self.ilat, self.ilon, self.weights = core.neighbours(self.df, self.ERA.latitude.values,
                                                               self.ERA.longitude.values, transformer, interp_method)
-        self.points = {k: self.df[k].values.astype(float) for k in ['elevation', 'slope', 'aspect', 'svf']}
-
-        # horizon profile of each point, sorted by azimuth
-        hp = tu.horizon_at_points(da_horizon, self.df).sortby('azimuth')
-        self.horizon_azimuth = hp.azimuth.values
-        self.horizon_profiles = np.asarray(hp.transpose('point', 'azimuth').values, dtype=float)
+        # DEM parameters the variables take (a point without a parameter not needed gets NaN)
+        nan = np.full(len(self.df), np.nan)
+        for k in ['slope', 'aspect', 'svf']:
+            if k in self.needs.dem and k not in self.df:
+                raise ValueError(f'The points have no {k}: compute the DEM parameters again (it is needed by '
+                                 f'{", ".join(self.needs.targets)})')
+        self.points = {k: self.df[k].values.astype(float) if k in self.df else nan
+                       for k in ['elevation', 'slope', 'aspect', 'svf']}
 
         self.lon, self.lat, _ = sg.point_coordinates(self.df, target_EPSG)
         self.points['lat'] = self.lat   # season of the precipitation coefficients in each hemisphere
         self.ds_solar = None
-        if ds_solar is None:
+        self.solar = self.needs.solar
+        if self.solar:
+            # horizon profile of each point, sorted by azimuth
+            hp = tu.horizon_at_points(da_horizon, self.df).sortby('azimuth')
+            self.horizon_azimuth = hp.azimuth.values
+            self.horizon_profiles = np.asarray(hp.transpose('point', 'azimuth').values, dtype=float)
+        if not self.solar:
+            self.solar_attrs = {}
+        elif ds_solar is None:
             # solar geometry computed block by block: only its time terms are kept for the whole period
             self.solar_terms = sg.window_terms(self.tvec, accumulation_window, solar_substeps)
             self.solar_method = solar_method or 'nrel_numpy'
@@ -292,7 +325,8 @@ class ClimateDownscaler:
                                 if k in sol.attrs}
             self.solar_attrs.setdefault('solar_geometry_time_offset', 'unknown')
             default_substeps = sol.attrs.get('solar_substeps', 6)
-        self._setup_shading(window, default_substeps if shading_substeps is None else shading_substeps)
+        if self.solar:
+            self._setup_shading(window, default_substeps if shading_substeps is None else shading_substeps)
 
         self.lw_terrain_flag = lw_terrain_flag
         if diffuse_model not in core.DIFFUSE_MODELS:
@@ -305,18 +339,13 @@ class ClimateDownscaler:
                           'albedo': self._field(0. if terrain_albedo is None else terrain_albedo, 'terrain_albedo')}
         self.precip_lapse_rate_flag = precip_lapse_rate_flag
         self.precip_lapse_rate_max_factor = precip_lapse_rate_max_factor or PRECIP_LAPSE_MAX_FACTOR
-        self.varout = list(varout) if varout not in (None, 'all') else list(varout_default)
+        self.varout = list(self.needs.targets)
         self.surface = None if surface_effect is None else dict(surface_effect)
         if self.surface is not None and self.surface.get('beta_coef'):
             self.surface['beta'] = se.beta_t(self.tvec, **self.surface['beta_coef'])
-        if surface_effect is not None and surface_effect.get('diagnostics'):
-            self.varout += [v for v in SURFACE_DIAGNOSTICS if v not in self.varout]
-        albedo = self.radiation['albedo']
-        if (isinstance(albedo, xr.DataArray) or albedo > 0) and 'SW_terrain' not in self.varout:
-            self.varout.append('SW_terrain')
         self.point_block = int(point_block)
+        # also the chunk size along time of the store, not bounded by the period: a store extended later fills it
         self.time_block = int(time_block) if time_block else int(round(365 * 24 / self.tstep_h))
-        self.time_block = min(self.time_block, self.tvec.size)
         self.output_path = Path(output_path)
         self.store = self.output_path / store_name
 
@@ -325,8 +354,10 @@ class ClimateDownscaler:
         npts = len(self.df)
         self.point_block = min(self.point_block, npts)
         self.point_blocks = [(s, min(s + self.point_block, npts)) for s in range(0, npts, self.point_block)]
-        self.time_blocks = [(s, min(s + self.time_block, self.tvec.size))
-                            for s in range(0, self.tvec.size, self.time_block)]
+        # blocks of time steps ending on the chunks of the store (positions time_offset + t)
+        tb, off, nt = self.time_block, self.time_offset, self.tvec.size
+        edges = sorted({0, nt} | {k * tb - off for k in range(off // tb + 1, (off + nt - 1) // tb + 1)})
+        self.time_blocks = [(a, b) for a, b in zip(edges[:-1], edges[1:]) if b > a]
 
     def _field(self, value, name):
         """A scalar option, or a DataArray (point_name, time) aligned on the points and time steps."""
@@ -344,7 +375,7 @@ class ClimateDownscaler:
         """Wind options of points p0:p1."""
         if self.wind is None:
             return None
-        return {k: (v[p0:p1] if k in ('blend', 'curvature') and v is not None else v) for k, v in self.wind.items()}
+        return {k: (v[p0:p1] if k in wnd.POINT_KEYS and v is not None else v) for k, v in self.wind.items()}
 
     def _radiation(self, p0, p1, t0, t1):
         """Radiation options of points p0:p1 and time steps t0:t1."""
@@ -463,9 +494,9 @@ class ClimateDownscaler:
         """Read the ERA5 variables for time steps t0:t1 on a box of nodes, as float64 numpy arrays."""
         tidx = self.era_time_index[t0:t1]
         tsel = slice(tidx[0], tidx[-1] + 1) if np.all(np.diff(tidx) == 1) else tidx
-        sub = self.ERA[PLEV_VARS + self.surf_vars].isel(time=tsel, latitude=box[0], longitude=box[1])
+        sub = self.ERA[self.plev_vars + self.surf_vars].isel(time=tsel, latitude=box[0], longitude=box[1])
         era = {v: np.asarray(sub[v].transpose('time', 'level', 'latitude', 'longitude').values, dtype=float)
-               for v in PLEV_VARS}
+               for v in self.plev_vars}
         nt = sub.sizes['time']
         for v in self.surf_vars:
             if v in ACC_VARS and self.acc_sum > 1:
@@ -490,7 +521,7 @@ class ClimateDownscaler:
     def _box_mb(self, box, nt):
         cells = (box[0].stop - box[0].start) * (box[1].stop - box[1].start)
         n_acc = len([v for v in self.surf_vars if v in ACC_VARS])
-        n_fields = len(PLEV_VARS) * self.level_hpa.size + len(self.surf_vars) + n_acc * (self.acc_sum - 1)
+        n_fields = len(self.plev_vars) * self.level_hpa.size + len(self.surf_vars) + n_acc * (self.acc_sum - 1)
         return nt * cells * n_fields * 8 / 1e6
 
     def process_block(self, p0, p1, t0, t1, era=None):
@@ -505,10 +536,10 @@ class ClimateDownscaler:
         fields, box = era
         W = core.weight_matrix(self.ilat[p0:p1] - box[0].start, self.ilon[p0:p1] - box[1].start,
                                self.weights[p0:p1], box[0].stop - box[0].start, box[1].stop - box[1].start)
-        plev = {v: core.apply_weights(fields[v], W) for v in PLEV_VARS}
+        plev = {v: core.apply_weights(fields[v], W) for v in self.plev_vars}
         surf = {v: core.apply_weights(fields[v], W) for v in self.surf_vars}
-        solar = self._read_solar(p0, p1, t0, t1)
-        shade = self._shade(p0, p1, t0, t1, solar)
+        solar = self._read_solar(p0, p1, t0, t1) if self.solar else None
+        shade = self._shade(p0, p1, t0, t1, solar) if self.solar else None
         points = {k: v[p0:p1] for k, v in self.points.items()}
         surface = None
         if self.surface is not None:
@@ -518,33 +549,81 @@ class ClimateDownscaler:
         out = core.downscale_block(plev, surf, self.level_hpa, self.tvec[t0:t1].month.values, points, solar, shade,
                                    self.tstep_h, self.lw_terrain_flag, self.precip_lapse_rate_flag,
                                    self.precip_lapse_rate_max_factor, surface, acc_hours=self.acc_hours,
-                                   radiation=self._radiation(p0, p1, t0, t1), wind=self._wind(p0, p1))
+                                   radiation=self._radiation(p0, p1, t0, t1), wind=self._wind(p0, p1),
+                                   compute=self.needs.compute)
         group = zarr.open_group(str(self.store), mode='r+')
+        s0, s1 = self.time_offset + t0, self.time_offset + t1
         for v in self.varout:
-            group[v][p0:p1, t0:t1] = out[v].T.astype('float32')
+            group[v][p0:p1, s0:s1] = out[v].T.astype('float32')
         return (p1 - p0) * (t1 - t0)
 
-    def downscale(self, n_core=1):
+    def downscale(self, n_core=1, steps=None, create=True, on_block=None):
         """
-        Downscale all points and write them to the output store.
+        Downscale the points and write them to the output store.
 
         Args:
             n_core (int): number of threads processing point blocks in parallel. Blocks write disjoint shards.
+            steps (array): boolean, the time steps of tvec to downscale. Default: all
+            create (bool): create the output store first (setup_output_store). False to write into an existing
+                store, at positions time_offset + t
+            on_block (callable): called as on_block(t0, t1) once time steps t0:t1 of tvec are written for all points
 
         Returns:
             dataset: the output store opened with xarray
         """
         start = time.time()
-        self.setup_output_store()
-        logger.info(f'---> Downscaling {len(self.df)} points x {self.tvec.size} time steps '
-              f'({len(self.point_blocks)} point blocks x {len(self.time_blocks)} time blocks)')
+        if create:
+            self.setup_output_store()
+        steps = np.ones(self.tvec.size, dtype=bool) if steps is None else np.asarray(steps, dtype=bool)
+        runs = [(a + t0, b + t0) for t0, t1 in self.time_blocks for a, b in _runs(steps[t0:t1])]
+        logger.info(f'---> Downscaling {len(self.df)} points x {int(steps.sum())} time steps '
+              f'({len(self.point_blocks)} point blocks x {len(runs)} time blocks)')
         full_box = self._box(0, len(self.df))
         with zarr.config.set({'array.write_empty_chunks': True}), \
                 ThreadPoolExecutor(max_workers=max(1, int(n_core or 1))) as pool:
-            for t0, t1 in self.time_blocks:
+            for t0, t1 in runs:
                 era = self._read_era(t0, t1, full_box) if self._box_mb(full_box, t1 - t0) <= self.max_box_mb \
                     else None
                 list(pool.map(lambda pb: self.process_block(pb[0], pb[1], t0, t1, era), self.point_blocks))
+                if on_block is not None:
+                    on_block(t0, t1)
         elapsed = time.time() - start
         logger.info(f'---> Downscaling finished in {elapsed:.1f} s ({elapsed / len(self.df):.3f} s per point)')
         return tu.open_downscaled_store(self.store)
+
+
+def store_layout(store):
+    """
+    Shard sizes (points, time steps) of a store of downscaled points: blocks that write into it must use them, so
+    that each thread writes its own shards.
+    """
+    group = zarr.open_group(str(store), mode='r', use_consolidated=False)
+    for name, arr in group.arrays():
+        if arr.ndim == 2:
+            shards = arr.shards or arr.chunks
+            return int(shards[0]), int(shards[1])
+    raise ValueError(f'{store} holds no downscaled variable')
+
+
+def extend_store(store, times):
+    """
+    Extend a store of downscaled points to the time steps times (after its last one): its variables get empty
+    values for them, its attributes are kept.
+    """
+    times = pd.DatetimeIndex(times)
+    with xr.open_zarr(str(store)) as ds:
+        last = pd.Timestamp(ds.time.values[-1])
+        new = times[times > last]
+        if new.size == 0:
+            return 0
+        block = {v: (ds[v].dims, da.zeros(tuple(new.size if d == 'time' else ds.sizes[d] for d in ds[v].dims),
+                                           dtype=ds[v].dtype))
+                 for v in ds.data_vars if 'time' in ds[v].dims}
+        attrs = dict(ds.attrs)
+        var_attrs = {v: dict(ds[v].attrs) for v in block}
+    ext = xr.Dataset(block, coords={'time': new}, attrs=attrs)
+    for v, a in var_attrs.items():
+        ext[v].attrs = a
+    ext.to_zarr(str(store), mode='a', append_dim='time', compute=False, zarr_format=3)
+    logger.info(f'---> {Path(store).name} extended by {new.size} time steps, to {new[-1]}')
+    return new.size

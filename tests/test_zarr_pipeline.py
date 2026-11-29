@@ -107,13 +107,13 @@ def test_read_downscaled(case, rows, inputs):
 
 def test_topoclass_downscales_from_netcdf_through_zarr(case, rows, inputs, tmp_path):
     """Topoclass converts the yearly netcdf files to ERA5.zarr when missing, then writes down.zarr."""
-    from munch import DefaultMunch
+    from TopoPyScale import config_schema
     from TopoPyScale.topoclass import Topoclass
     _, ds_solar, hor = inputs
     climate = tmp_path / 'climate'
     syn.write_era5_netcdf(case, climate / 'yearly', n_parts=2)
     obj = object.__new__(Topoclass)
-    obj.config = DefaultMunch.fromDict({
+    obj.config = config_schema.complete({
         'project': {'climate': 'era5', 'start': case.start, 'end': case.end,
                     'parallelization': {'setting': {'multicore': {'CPU_cores': 2}}}},
         'climate': {'path': climate, 'era5': {'timestep': '1h'}, 'precip_lapse_rate': True},
@@ -131,20 +131,20 @@ def test_topoclass_downscales_from_netcdf_through_zarr(case, rows, inputs, tmp_p
 
 def test_climate_files_found_beside_an_empty_yearly_folder(case, tmp_path):
     """Files placed directly in the climate folder (as in the examples), with the empty yearly/ of Topoclass."""
-    from munch import DefaultMunch
+    from TopoPyScale import config_schema
     from TopoPyScale.topoclass import Topoclass
     climate = tmp_path / 'climate'
     syn.write_era5_netcdf(case, climate, n_parts=1)
     (climate / 'yearly').mkdir()
     obj = object.__new__(Topoclass)
-    obj.config = DefaultMunch.fromDict({'project': {'climate': 'era5', 'start': case.start, 'end': case.end},
+    obj.config = config_schema.complete({'project': {'climate': 'era5', 'start': case.start, 'end': case.end},
                                         'climate': {'path': climate, 'era5': {}}})
     store = quiet(obj._climate_store)
     assert xr.open_zarr(store).sizes['time'] == case.tvec.size
 
 
 def test_topoclass_rebuilds_store_not_covering_period(case, rows, inputs, tmp_path):
-    from munch import DefaultMunch
+    from TopoPyScale import config_schema
     from TopoPyScale.topoclass import Topoclass
     climate = tmp_path / 'climate'
     syn.write_era5_netcdf(case, climate / 'yearly', n_parts=3)
@@ -154,7 +154,7 @@ def test_topoclass_rebuilds_store_not_covering_period(case, rows, inputs, tmp_pa
         (tmp_path / 'part' / f'{kind}_00.nc').write_bytes((climate / 'yearly' / f'{kind}_00.nc').read_bytes())
     quiet(fe.netcdf_to_zarr, tmp_path / 'part', climate / 'ERA5.zarr')
     obj = object.__new__(Topoclass)
-    obj.config = DefaultMunch.fromDict({'project': {'climate': 'era5', 'start': case.start, 'end': case.end},
+    obj.config = config_schema.complete({'project': {'climate': 'era5', 'start': case.start, 'end': case.end},
                                         'climate': {'path': climate, 'era5': {}}})
     store = quiet(obj._climate_store)
     assert xr.open_zarr(store).sizes['time'] == case.tvec.size

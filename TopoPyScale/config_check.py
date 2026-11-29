@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 REFERENCE = Path(__file__).with_name('config_reference.yml')
 # values that are data (lists, dictionaries of data), not settings
-DATA_KEYS = {'project.extent', 'project.authors', 'sampling.toposub.clustering_features'}
+DATA_KEYS = {'project.extent', 'project.authors', 'sampling.toposub.clustering_features', 'outputs.exports'}
 OLD_KEYS = {
     'project.parallelization.downscaling_method': 'not read: downscaling runs CPU_cores threads over blocks of points',
     'project.parallelization.setting.dask': 'not read: downscaling runs CPU_cores threads over blocks of points',
@@ -63,10 +63,14 @@ def check_config(config):
     source = (config.get('project') or {}).get('climate') or 'era5'
     messages, reported = [], set()
     climate = config.get('climate') or {}
-    if source not in climate:
-        messages.append(f'project.climate is {source}, but there is no climate.{source} section')
+    others = [k for k, v in climate.items() if isinstance(v, dict) and k != source]
+    if source not in climate and others:
+        messages.append(f'project.climate is {source}, but the climate section has {", ".join(others)}: '
+                        f'not read, the defaults of climate.{source} are used')
     for key in flatten(config):
         parts = key.split('.')
+        if parts[0] == 'topopyscale_environment':
+            continue   # written by TopoPyScale in outputs/reproduce.yml (reproduce.py)
         if parts[0] == 'climate' and len(parts) > 2 and isinstance(climate.get(parts[1]), dict):
             if parts[1] != source:
                 continue   # settings of another climate source, not used by this run

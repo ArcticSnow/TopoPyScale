@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+import zarr
 
 from TopoPyScale import era5_store as es
 from TopoPyScale import fetch_era5 as fe
@@ -25,10 +26,14 @@ CODE = {'z': 1, 't': 2, 'u': 3, 'v': 4, 'q': 5, 't2m': 6, 'd2m': 7, 'sp': 8, 'ss
 INSTANT, ACCUM = ['t2m', 'd2m', 'sp'], ['tp', 'ssrd', 'strd']
 
 
-def value(var, times, levels, lat, lon):
-    hours = (pd.DatetimeIndex(times) - REF) / pd.Timedelta('1h')
-    return (100 * CODE[var] + 0.01 * hours.values[:, None, None, None] + np.asarray(levels)[None, :, None, None] / 1e4
-            + lat[None, None, :, None] / 10 + lon[None, None, None, :] / 1000)
+def value(var, times, levels, lat, lon, shift_day=None):
+    times = pd.DatetimeIndex(times)
+    hours = (times - REF) / pd.Timedelta('1h')
+    out = (100 * CODE[var] + 0.01 * hours.values[:, None, None, None] + np.asarray(levels)[None, :, None, None] / 1e4
+           + lat[None, None, :, None] / 10 + lon[None, None, None, :] / 1000)
+    if shift_day is not None:       # (day, offset): other values for one day, as ERA5T revised
+        out = out + shift_day[1] * (times.normalize() == pd.Timestamp(shift_day[0]))[:, None, None, None]
+    return out
 
 
 class CostLimit(Exception):
@@ -39,9 +44,9 @@ class FakeCDS:
     """Fake CDS client. fail: {request key: number of failures (ConnectionError)}; corrupt: keys answered once
     with an HTML page; max_days: days per request above which the cost limit is exceeded."""
 
-    def __init__(self, fail=None, corrupt=(), max_days=None, drop_day=None):
+    def __init__(self, fail=None, corrupt=(), max_days=None, drop_day=None, shift_day=None):
         self.calls, self.fail, self.corrupt = [], dict(fail or {}), set(corrupt)
-        self.max_days, self.drop_day = max_days, drop_day
+        self.max_days, self.drop_day, self.shift_day = max_days, drop_day, shift_day
         self.lock = threading.Lock()
 
     def retrieve(self, dataset, request, target):
@@ -71,12 +76,12 @@ class FakeCDS:
         if stream == 'plev':
             levels = sorted((float(p) for p in request['pressure_level']), reverse=True)   # as the CDS: descending
             ds = xr.Dataset({v: (('valid_time', 'pressure_level', 'latitude', 'longitude'),
-                                 value(v, times, levels, lat, lon).astype('float32')) for v in short},
+                                 value(v, times, levels, lat, lon, self.shift_day).astype('float32')) for v in short},
                             coords={**coords, 'pressure_level': levels})
             ds.to_netcdf(target, engine='scipy')
             return target
-        fields = {v: (('valid_time', 'latitude', 'longitude'), value(v, times, [0.], lat, lon)[:, 0].astype('float32'))
-                  for v in short}
+        fields = {v: (('valid_time', 'latitude', 'longitude'),
+                      value(v, times, [0.], lat, lon, self.shift_day)[:, 0].astype('float32')) for v in short}
         if stream == 'zsurf':
             xr.Dataset({'z': (('valid_time', 'latitude', 'longitude'),
                               np.broadcast_to(1000 * lat[None, :, None], (1, lat.size, lon.size)).astype('float32'))},
@@ -116,8 +121,11 @@ def check_store(store, start, end):
     np.testing.assert_allclose(lat, [46.5, 46.25])
     np.testing.assert_allclose(lon, [7.25, 7.5])
     assert list(ds.level.values) == [700, 850, 1000]
-    assert set(ds.data_vars) == {'z', 't', 'u', 'v', 'q', 't2m', 'd2m', 'sp', 'tp', 'ssrd', 'strd', 'z_surf',
-                                 'filled_plev', 'filled_surf'}
+    fields = {'z', 't', 'u', 'v', 'q', 't2m', 'd2m', 'sp', 'tp', 'ssrd', 'strd'}
+    assert set(ds.data_vars) == fields | {'z_surf', 'filled_plev', 'filled_surf'} | \
+        {f'filled_{v}' for v in fields} | {f'written_{v}' for v in fields}
+    for v in fields:                              # every time step of every variable written and stamped
+        assert (ds[f'filled_{v}'].values == 1).all() and (ds[f'written_{v}'].values > 0).all()
     sel = ds.sel(time=times)
     assert sel.filled_plev.values.all() and sel.filled_surf.values.all()
     for v in ['z', 't', 'u', 'v', 'q']:
@@ -170,6 +178,23 @@ def test_rerun_and_longer_period_fetch_only_what_is_missing(cds, tmp_path):
     # nor hold another request
     with pytest.raises(ValueError, match='levels'):
         fetch(tmp_path, plevels=[700, 850])
+
+
+def test_write_stamps_change_only_with_the_values(cds, tmp_path):
+    """A month fetched again keeps the stamps of the days it does not change: only those are downscaled again."""
+    cds()
+    store = fetch(tmp_path)
+    times = es.time_axis('2020-01-30', '2020-02-02', '1h')
+    first = es.written_stamps(store, times)
+    assert (first > 0).all()
+    # February is incomplete for a longer period: fetched again, with other values on Feb 1 only
+    cds(shift_day=('2020-02-01', 0.5))
+    fetch(tmp_path, end='2020-02-03')
+    again = es.written_stamps(store, times)
+    feb1 = times.normalize() == pd.Timestamp('2020-02-01')
+    assert (again[~feb1] == first[~feb1]).all() and (again[feb1] > first[feb1]).all()
+    assert (es.written_stamps(store, es.time_axis('2020-02-03', '2020-02-03', '1h')) > 0).all()
+    assert (es.written_stamps(store, pd.DatetimeIndex(['1999-01-01'])) == 0).all()
 
 
 def test_transient_errors_are_retried(cds, tmp_path):
@@ -266,16 +291,16 @@ def test_earlier_files_on_a_larger_box_with_more_levels_are_reused(cds, tmp_path
 
 
 def test_topoclass_refuses_a_store_with_gaps(cds, tmp_path):
-    from munch import DefaultMunch
+    from TopoPyScale import config_schema
     from TopoPyScale.topoclass import Topoclass
     cds(fail={'surf_2020-01': 10})
     with pytest.raises(RuntimeError):
         fetch(tmp_path)
     obj = object.__new__(Topoclass)
-    obj.config = DefaultMunch.fromDict({'project': {'climate': 'era5', 'start': pd.Timestamp('2020-01-30'),
-                                                    'end': pd.Timestamp('2020-02-02')},
-                                        'climate': {'path': tmp_path, 'era5': {}}})
-    with pytest.raises(ValueError, match=r'lacks 48 surf time steps \(from 2020-01-30.*get_era5'):
+    obj.config = config_schema.complete({'project': {'climate': 'era5', 'start': pd.Timestamp('2020-01-30'),
+                                                     'end': pd.Timestamp('2020-02-02')},
+                                         'climate': {'path': tmp_path, 'era5': {}}})
+    with pytest.raises(ValueError, match=r'lacks 48 time steps of sp \(from 2020-01-30.*get_era5'):
         obj._climate_store()
     cds()
     fetch(tmp_path)
@@ -357,7 +382,7 @@ def json_request(store):
     return json.loads(xr.open_zarr(store).attrs['era5_request'])
 
 
-def test_adding_fdir_fetches_the_surface_stream_again(cds, tmp_path):
+def test_adding_fdir_fetches_it_alone(cds, tmp_path):
     cds()
     fetch(tmp_path)
     fake = cds()
@@ -369,12 +394,15 @@ def test_adding_fdir_fetches_the_surface_stream_again(cds, tmp_path):
                                value('fdir', times, [0.], ds.latitude.values, ds.longitude.values)[:, 0], rtol=1e-6)
     assert es.store_gaps(store, '2020-01-30', '2020-02-02') == []
     assert es.FDIR in json_request(store)['surf_variables']
-    # requesting fewer variables than the store holds: it keeps all, and nothing is missing
+    # requesting fewer variables than the store holds: they are complete, nothing to fetch
     fake = cds()
     fetch(tmp_path, surf_variables=es.SURF_VARIABLES)
     assert fake.calls == []
+    # a longer period: only the variables requested; fdir is left to the projects that need it
     fetch(tmp_path, end='2020-02-03', surf_variables=es.SURF_VARIABLES)
-    assert all(es.FDIR in v for k, _, v in fake.calls if k.startswith('surf'))
+    assert all(es.FDIR not in v for k, _, v in fake.calls if k.startswith('surf'))
+    assert es.store_gaps(store, '2020-01-30', '2020-02-03', ['sp', 'ssrd']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-03', ['fdir'])[0].startswith('24 time steps of fdir')
 
 
 def test_fetcher_adds_fdir_for_the_era5_split(cds, tmp_path, monkeypatch):
@@ -388,3 +416,68 @@ def test_fetcher_adds_fdir_for_the_era5_split(cds, tmp_path, monkeypatch):
     with contextlib.redirect_stdout(io.StringIO()):
         fe.FetchERA5(config).go_fetch('all')
     assert seen['surf_variables'] == es.SURF_VARIABLES + [es.FDIR]
+
+
+def test_a_store_of_some_variables_fetches_only_those_added(cds, tmp_path):
+    """t alone first (z, t on pressure levels, no surface field), then SW: only sp and ssrd are fetched."""
+    fake = cds()
+    store = fetch(tmp_path, plev_variables=['geopotential', 'temperature'], surf_variables=[], streams=('plev',))
+    assert {c[2] for c in fake.calls} == {('geopotential', 'temperature')}
+    ds = xr.open_zarr(store)
+    assert {'z', 't'} <= set(ds.data_vars) and 'q' not in ds and 'sp' not in ds
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't', 'q'])[0] == 'q (not in the store)'
+    fake.calls.clear()
+    fetch(tmp_path, plev_variables=['geopotential', 'temperature'],
+          surf_variables=['surface_pressure', 'surface_solar_radiation_downwards'])
+    assert {c[2] for c in fake.calls if c[0] != 'zsurf'} == {('surface_pressure',
+                                                               'surface_solar_radiation_downwards')}
+    # then q, alone on the pressure levels: z and t are kept
+    fake.calls.clear()
+    fetch(tmp_path, plev_variables=['geopotential', 'temperature', 'specific_humidity'],
+          surf_variables=['surface_pressure', 'surface_solar_radiation_downwards'])
+    assert {c[2] for c in fake.calls} == {('specific_humidity',)}
+    ds = xr.open_zarr(store)
+    times = es.time_axis('2020-01-30', '2020-02-02', '1h')
+    lat, lon = ds.latitude.values, ds.longitude.values
+    np.testing.assert_allclose(ds.q.sel(time=times).values, value('q', times, ds.level.values, lat, lon), rtol=1e-6)
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't', 'q', 'sp', 'ssrd', 'z_surf']) == []
+    # the stamps of z and t did not change when q was added
+    assert (es.written_stamps(store, times, ['t']) < es.written_stamps(store, times, ['q'])).all()
+
+
+def test_stores_tracking_whole_streams_get_flags_per_variable(cds, tmp_path):
+    cds()
+    store = fetch(tmp_path)
+    g = zarr.open_group(str(store), mode='r+', use_consolidated=False)
+    # as written before the flags per variable: only the flags of the streams
+    for name in [n for n, _ in g.arrays() if n.startswith(('filled_', 'written_')) and
+                 n not in ('filled_plev', 'filled_surf')]:
+        del g[name]
+    g['filled_surf'][:5] = 0
+    zarr.consolidate_metadata(str(store))
+    fake = cds()
+    fetch(tmp_path)
+    ds = xr.open_zarr(store)
+    assert (ds.filled_t.values == 1).all() and (ds.filled_ssrd.values == 1).all()
+    # the surface month with the steps not flagged is fetched again, nothing else
+    assert [c[0] for c in fake.calls] == ['surf_2020-01']
+
+
+def test_a_project_needing_fewer_variables_fetches_only_its_own(cds, tmp_path):
+    """The store holds all variables; a temperature project extends it: z and t only, the rest left to others."""
+    cds()
+    store = fetch(tmp_path)
+    fake = cds()
+    fetch(tmp_path, end='2020-02-10', plev_variables=['geopotential', 'temperature'], surf_variables=[],
+          streams=('plev',))
+    assert {c[2] for c in fake.calls} == {('geopotential', 'temperature')}
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10', ['z', 't']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10', ['q'])[0].startswith('192 time steps of q')
+    # a project of all the variables fetches what it lacks for February only
+    fake.calls.clear()
+    fetch(tmp_path, end='2020-02-10')
+    plev = [c[2] for c in fake.calls if c[0].startswith('plev')]
+    assert plev == [('u_component_of_wind', 'v_component_of_wind', 'specific_humidity')]
+    assert [c[0] for c in fake.calls if c[0].startswith('surf')] == ['surf_2020-02']
+    assert es.store_gaps(store, '2020-01-30', '2020-02-10') == []

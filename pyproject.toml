@@ -50,6 +50,9 @@ dependencies = [
     "cfgrib"
 ]
 
+[project.scripts]
+topopyscale = "TopoPyScale.cli:main"
+
 [project.urls]
 Home = "https://topopyscale.readthedocs.io"
 Documentation = "https://topopyscale.readthedocs.io/en/latest/"

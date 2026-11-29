@@ -25,6 +25,7 @@ except ImportError:
 import cdsapi, os
 from datetime import datetime, timedelta, timezone
 from TopoPyScale import era5_store as es
+from TopoPyScale import variables as tv
 from TopoPyScale import wind as wd
 from pathlib import Path
 import zipfile
@@ -88,10 +89,7 @@ class FetchERA5():
             lastdate = return_last_fullday()
             self.config.project.end = self.config.project.end.replace(year=lastdate.year, month=lastdate.month,
                                                                         day=lastdate.day)
-            # downscaled outputs are rewritten
-            shutil.rmtree(self.config.outputs.path / "downscaled", ignore_errors=True)
-            os.makedirs(self.config.outputs.path / "downscaled", exist_ok=True)
-            logger.info('---> Downscaled directory cleaned')
+            # the downscaling computes the days added since the last run, and those whose ERA5 was rewritten
 
     @staticmethod
     def load_config(config_file):
@@ -127,22 +125,22 @@ class FetchERA5():
         if clim.rm_daily:
             logger.info('     rm_daily ignored: ERA5 is written to the zarr store, without daily files')
         extent = self.config.project.extent
-        surf_variables = self.varoi_surf
-        toposcale = self.config.toposcale or {}
-        extra = []
-        if (getattr(toposcale, 'direct_diffuse', None) or 'empirical') == 'era5':
-            extra.append(es.FDIR)             # direct solar radiation for the direct/diffuse split
-        if wd.needs_surface_wind(getattr(toposcale, 'wind_downscaling', None)):
-            extra += [wd.U10, wd.V10]         # 10 m wind for the blending of the wind
-        if extra:
-            surf_variables = list(surf_variables or es.SURF_VARIABLES)
-            surf_variables += [v for v in extra if v not in surf_variables]
+        # the ERA5 fields the target variables of the project take (variables.py), unless varoi_* are given
+        plev_variables, surf_variables = self.varoi_plev, self.varoi_surf
+        if plev_variables is None or surf_variables is None:
+            plev, surf = era5_variables(tv.from_config(self.config))
+            plev_variables = plev if plev_variables is None else plev_variables
+            surf_variables = surf if surf_variables is None else surf_variables
+        streams = tuple(s for s in streams if (s != 'plev' or plev_variables) and (s != 'surf' or surf_variables))
+        if not streams:
+            logger.info('---> No ERA5 field needed by the target variables')
+            return None
         return fetch_era5_to_zarr(self.config.project.start, self.config.project.end, self.config.climate.path,
                                   latN=extent.get('latN') + 0.4, latS=extent.get('latS') - 0.4,
                                   lonE=extent.get('lonE') + 0.4, lonW=extent.get('lonW') - 0.4,
                                   step=clim.timestep or '1h', plevels=clim.plevels, streams=streams, source=source,
                                   product=clim.product or 'reanalysis', zarr_store=clim.zarr_store or 'ERA5.zarr',
-                                  n_workers=clim.download_threads or None, plev_variables=self.varoi_plev,
+                                  n_workers=clim.download_threads or None, plev_variables=plev_variables,
                                   surf_variables=surf_variables, gdex_root=clim.gdex_root or None,
                                   download_format=clim.cds_download_format or 'unarchived', verify=self.verify_flag)
 
@@ -613,12 +611,27 @@ def _cds_fetch(task, raw_dir, variables, area, step, plevels, product, download_
                                     retry_wait, stem=f'{stem}_{i}', hours=hours)]
 
 
+def era5_variables(needs):
+    """
+    CDS names of the ERA5 fields of variables.Needs: (pressure-level variables, surface variables), in the order of
+    era5_store. The surface geopotential is fetched with the surface variables.
+    """
+    cds = {short: name for name, short in es.SHORT_NAMES.items()}
+    cds['z'] = 'geopotential'
+    plev = [v for v in es.PLEV_VARIABLES if es.SHORT_NAMES.get(v) in needs.plev]
+    order = es.SURF_VARIABLES + [es.FDIR, wd.U10, wd.V10]
+    surf = [v for v in order if es.SHORT_NAMES.get(v) in needs.surf]
+    surf += [cds[v] for v in needs.surf if v != 'z_surf' and cds.get(v) not in surf and v in cds]
+    return plev, surf
+
+
 def _cds_fetch_task(task, plev_variables, surf_variables, acc_hours=1, **kwargs):
     """
     Download a task. With acc_hours > 1, surface fields are fetched hourly, with the last acc_hours - 1 hours of the
     previous day for the accumulated fields (a second request), to be summed over each time step by era5_store.
     """
-    variables = {'plev': plev_variables, 'surf': surf_variables, 'zsurf': ['geopotential']}[task.stream]
+    variables = list(task.variables) or {'plev': plev_variables, 'surf': surf_variables,
+                                         'zsurf': ['geopotential']}[task.stream]
     if task.stream != 'surf' or acc_hours == 1:
         return _cds_fetch(task, variables=variables, **kwargs)
     files = _cds_fetch(task, variables=variables, hours=range(24), **kwargs)
@@ -703,16 +716,21 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
     if source == 'gdex':
         if product not in [None, 'reanalysis']:
             raise ValueError(f'GDEX only holds the ERA5 reanalysis, not {product}')
-        if (plev_variables and list(plev_variables) != es.PLEV_VARIABLES) or \
-                (surf_variables and [v for v in surf_variables
-                                     if v not in ('geopotential', es.FDIR, wd.U10, wd.V10)] != es.SURF_VARIABLES):
+        gdex_plev = {k for k, v in es.SHORT_NAMES.items() if v in GDEX_PLEV}
+        gdex_surf = {k for k, v in es.SHORT_NAMES.items()
+                     if v in {**GDEX_SURF_AN, **GDEX_SURF_ACCUMU, **GDEX_FDIR, **GDEX_WIND10}} | {'geopotential'}
+        if (plev_variables and not set(plev_variables) <= gdex_plev) or \
+                (surf_variables and not set(surf_variables) <= gdex_surf):
             raise ValueError('GDEX gives the variables of the downscaling only (and the direct solar radiation and 10 m '
                              'wind of its options): leave varoi_plev and varoi_surf empty')
     area = es.snap_area(latN, latS, lonW, lonE)
-    plev_variables = list(plev_variables or es.PLEV_VARIABLES)
+    # None: the variables of the whole downscaling; a list, possibly empty: those (variables.py gives what the
+    # target variables of a project take)
+    plev_variables = list(es.PLEV_VARIABLES if plev_variables is None else plev_variables)
     # the surface geopotential is static: fetched once, not with every month
-    surf_variables = [v for v in (surf_variables or es.SURF_VARIABLES)
+    surf_variables = [v for v in (es.SURF_VARIABLES if surf_variables is None else surf_variables)
                       if v not in ('geopotential', 'geopotential_at_surface')]
+    streams = tuple(s for s in streams if (s != 'plev' or plev_variables) and (s != 'surf' or surf_variables))
     request = {'product': product, 'area': area, 'levels': sorted(float(p) for p in (plevels or [])),
                'timestep': step, 'plev_variables': plev_variables, 'surf_variables': surf_variables}
     acc_hours = es.STEP_HOURS[step]
@@ -720,7 +738,7 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
         # accumulated fields stored as sums over the time step, from hourly data
         request['accumulation_hours'] = acc_hours
     store = es.Era5Store(eraDir / zarr_store, request, es.time_axis(start, end, step), time_chunk=time_chunk)
-    # an existing store may hold more variables than requested: it keeps getting all of them
+    # an existing store may hold more variables than requested: only those requested are fetched
     plev_variables, surf_variables = store.request['plev_variables'], store.request['surf_variables']
 
     make_tasks = es.month_tasks if source == 'cds' else es.day_tasks

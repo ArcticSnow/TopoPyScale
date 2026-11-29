@@ -195,3 +195,31 @@ def write_era5_netcdf(case, folder, n_parts=2, cds_beta=False):
         p.to_netcdf(folder / f'PLEV_{k:02d}.nc')
         s.to_netcdf(folder / f'SURF_{k:02d}.nc')
     return folder
+
+
+def write_dem(path, x0, y0, bump=0.):
+    """A small GeoTIFF DEM (24 x 30 cells of 50 m, a hill) centred on x0, y0; bump raises its southern half."""
+    import rasterio
+    from rasterio.transform import from_origin
+    ny, nx, dx = 24, 30, 50.
+    i, j = np.mgrid[0:ny, 0:nx]
+    dem = 1500 + 300 * np.exp(-((i - 10) ** 2 + (j - 18) ** 2) / 60.) + 4 * np.sin(j / 3.) + bump * (i > 12)
+    with rasterio.open(path, 'w', driver='GTiff', height=ny, width=nx, count=1, dtype='float32',
+                       crs=f'EPSG:{EPSG}', transform=from_origin(x0 - nx * dx / 2, y0 + ny * dx / 2, dx, dx)) as d:
+        d.write(dem.astype('float32'), 1)
+
+
+def write_project(case, root, n_clusters=4):
+    """
+    A project folder for Topoclass: DEM at the centre of the case, ERA5 netcdf files in inputs/climate/yearly.
+    Returns its configuration as a dictionary (4 k-means clusters, horizons every 45 degrees, no log file).
+    """
+    root = Path(root)
+    (root / 'inputs' / 'dem').mkdir(parents=True, exist_ok=True)
+    write_dem(root / 'inputs' / 'dem' / 'dem.tif', case.x0, case.y0)
+    write_era5_netcdf(case, root / 'inputs' / 'climate' / 'yearly', n_parts=1)
+    return {'project': {'directory': str(root), 'start': case.start, 'end': case.end, 'climate': 'era5',
+                        'verbose': False, 'log_file': False},
+            'climate': {'era5': {'plevels': [700, 850, 1000]}},
+            'dem': {'file': 'dem.tif', 'epsg': EPSG, 'horizon_increments': 45},
+            'sampling': {'toposub': {'n_clusters': n_clusters, 'clustering_method': 'kmean', 'random_seed': 2}}}

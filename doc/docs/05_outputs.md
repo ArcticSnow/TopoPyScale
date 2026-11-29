@@ -18,6 +18,33 @@ ds.t.sel(point_name='12').plot()
 
 `Topoclass` loads the store into `mp.downscaled_pts`, which all export functions below use.
 
+### Exports of a project
+The exports listed in `outputs.exports` of `config.yml` are written by `mp.run()` (or `topopyscale run`) after the downscaling, or by `mp.export()`:
+
+```yaml
+outputs:
+  exports:
+    - netcdf
+    - fsm
+    - cryogrid: {precip_partition: continuous}    # options: the arguments of mp.to_cryogrid()
+```
+
+| Name | Method | Files |
+|---|---|---|
+| netcdf | `mp.to_netcdf()` | all points in `output.nc` |
+| fsm | `mp.to_fsm()` | `FSM_pt_*.txt` |
+| fsm2oshd | `topo_export.to_fsm2oshd()` | met files and namelists per point; needs the option `ds_tvt` |
+| cryogrid | `mp.to_cryogrid()` | `Cryogrid_pt_*.nc` |
+| crocus | `mp.to_crocus()` | `CROCUS_pt_*.nc` |
+| surfex | `mp.to_surfex()` | `FORCING*.nc`, the years of the project period unless `year_start`/`year_end` are given |
+| snowmodel | `mp.to_snowmodel()` | `Snowmodel_stn_*.csv` |
+| snowpack | `mp.to_snowpack()` | `smet_pt_*.smet` |
+| geotop | `mp.to_geotop()` | `meteo_*.txt` |
+| tc | `topo_export.to_TC()` | `TC_pt_*.txt` |
+| musa | `mp.to_musa()` | `musa_grid/` or `musa_points/` |
+
+`outputs/exports.json` records, for each export, the downscaled store and options it was written from and the files it wrote. An export is written again only when the store or its options changed, or one of its files is missing; `mp.export(force=True)` or `topopyscale run --from exports` writes it anyway. `mp.export('snowpack')` writes one export, with options as keyword arguments.
+
 ### Writing one file per point, in parallel
 The exports that write one file per point (FSM, FSM2oshd, CryoGrid, CROCUS, SnowModel, SNOWPACK, GEOtop, T&C) read the store by blocks of consecutive points, aligned on its chunks: each block is read once, instead of once per point and variable. The blocks are shared between `project.parallelization.setting.multicore.CPU_cores` processes, as formatting the files is what takes time. The files do not depend on the number of processes.
 
@@ -100,6 +127,7 @@ Geotop is a hydrological model
 - `ds_param.nc`: this file includes elevation, slope, aspect (zero pointed to South), sky view fraction, and cluster map when using `toposub`.
 - `df_centroids.pckl`: a pandas dataframe (saved as pickle) containing information relevant at the point scale.In case of `toposub`, this table is the list of the clusters' centroids.
 - `ds_solar.nc`: solar geometry and top-of-atmosphere irradiance of the points, only written by `mp.compute_solar_geometry()` with `toposcale.save_solar_geometry: true` (the downscaling computes it block by block)
+- `reproduce.yml`: the complete configuration of the project and the software that made the outputs (TopoPyScale version and git commit, Python, packages), updated by each step; `topopyscale run outputs/reproduce.yml` makes the same outputs again. See [Reproducing a run](02_quickstart.md#reproducing-a-run).
 - `da_horizon.nc`: horizon angles of the points [rad], dimensions (`azimuth`, `point_name`), with the point coordinates `x`, `y`. Azimuth in degrees: 0 = south, 90 = east, ±180 = north. See [Horizons](07_features.md#horizons).
 
 

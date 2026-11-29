@@ -104,8 +104,8 @@ def check(ds, step_h=1):
     np.testing.assert_allclose(lon, [-0.5, -0.25, 0., 0.25, 0.5])
     assert (ds.time.values == times.values).all()
     assert list(ds.level.values) == [700, 850, 1000]
-    assert set(ds.data_vars) == {'z', 't', 'u', 'v', 'q', 'z_surf', 't2m', 'd2m', 'sp', 'ssrd', 'strd', 'tp',
-                                 'filled_plev', 'filled_surf'}
+    assert {v for v in ds.data_vars if not v.startswith(('filled_', 'written'))} == \
+        {'z', 't', 'u', 'v', 'q', 'z_surf', 't2m', 'd2m', 'sp', 'ssrd', 'strd', 'tp'}
     assert ds.filled_plev.values.all() and ds.filled_surf.values.all()
     for name, var in [('z', 'Z'), ('t', 'T'), ('u', 'U'), ('v', 'V'), ('q', 'Q')]:
         np.testing.assert_allclose(ds[name].transpose('time', 'level', 'latitude', 'longitude').values,

@@ -116,62 +116,30 @@ key: {uid}:{api-key}
 ## Basic usage
 
 1. Setup your Python environment
-2. Create your project directory
-3. Configure the file `config.ini` to fit your problem (see [`config.yml`](https://github.com/ArcticSnow/TopoPyScale_examples/blob/main/ex1_norway_finse/config_spatial.yml) for an example)
-4. Run TopoPyScale
+2. Create a project and run it:
 
-```python
-import pandas as pd
-from TopoPyScale import topoclass as tc
-from matplotlib import pyplot as plt
-
-# ========= STEP 1 ==========
-# Load Configuration
-config_file = './config.yml'
-mp = tc.Topoclass(config_file)
-# Compute parameters of the DEM (slope, aspect, sky view factor)
-
-mp.get_era5()
-mp.compute_dem_param()
-
-# ========== STEP 2 ===========
-# Extract DEM parameters for points of interest (centroids or physical points)
-
-mp.extract_topo_param()
-
-# ----- Option 1:
-# Compute clustering of the input DEM and extract cluster centroids
-#mp.extract_dem_cluster_param()
-# plot clusters
-#mp.toposub.plot_clusters_map()
-# plot sky view factor
-#mp.toposub.plot_clusters_map(var='svf', cmap=plt.cm.viridis)
-
-# ------ Option 2:
-# inidicate in the config file the .csv file containing a list of point coordinates (!!! must same coordinate system as DEM !!!)
-#mp.extract_pts_param(method='linear',index_col=0)
-
-# ========= STEP 3 ==========
-# compute solar geometry and horizon angles
-mp.compute_solar_geometry()
-mp.compute_horizon()
-
-# ========= STEP 4 ==========
-# Perform the downscaling
-mp.downscale_climate()
-
-# ========= STEP 5 ==========
-# explore the downscaled dataset. For instance the temperature difference between each point and the first one
-(mp.downscaled_pts.t-mp.downscaled_pts.t.isel(point_id=0)).plot()
-plt.show()
-
-# ========= STEP 6 ==========
-# Export output to desired format
-mp.to_netcdf()
+```bash
+topopyscale init my_project --dem my_dem.tif --start 2020-10-01 --end 2021-09-30 --clusters 50 --cores 4
+cd my_project
+topopyscale check        # checks config.yml, shows the settings and the state of the outputs
+topopyscale run          # ERA5, DEM parameters, clusters, horizons, downscaling and exports (outputs.exports)
 ```
 
+or in Python:
+
+```python
+from TopoPyScale import topoclass as tc
+
+mp = tc.Topoclass('config.yml')   # or a dictionary; overrides={'sampling.toposub.n_clusters': 80}
+mp.run()                          # each step reuses its output when nothing it depends on changed
+mp.status()                       # which outputs are up to date, and what changed
+(mp.downscaled_pts.t - mp.downscaled_pts.t.isel(point_name=0)).plot()
+```
+
+The steps can also be called one by one (`get_era5()`, `compute_dem_param()`, `extract_topo_param()`, `compute_horizon()`, `downscale_climate()`, `to_netcdf()`, ...): see the [Quick Start](https://topopyscale.readthedocs.io/en/latest/02_quickstart/) and the [examples](https://github.com/ArcticSnow/TopoPyScale_examples).
+
 TopoClass will create a file structure in the project folder (see below). TopoPyScale assumes you have a DEM in GeoTiFF, and a set of climate data in netcdf (following ERA5 variable conventions). 
-TopoPyScale can easier segment the DEM using clustering (e.g. K-mean), or a list of predefined point coordinates in `pts_list.csv` can be provided. Make sure all parameters in `config.ini` are correct.
+TopoPyScale can easier segment the DEM using clustering (e.g. K-mean), or a list of predefined point coordinates in `pts_list.csv` can be provided. Make sure all parameters in `config.yml` are correct.
 ```
 my_project/
     ├── inputs/

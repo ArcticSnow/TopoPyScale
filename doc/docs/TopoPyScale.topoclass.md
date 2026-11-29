@@ -13,21 +13,33 @@ project/  config.ini
         -> climate/ 
     -> output/ 
 
+**Global Variables**
+---------------
+- **STEPS**
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L49"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L58"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `Topoclass`
-A python class to bring the typical use-case of toposcale in a user friendly object 
+A downscaling project: its configuration, and the steps from the DEM and ERA5 to the downscaled points. 
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L54"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+run() runs the steps (get_era5, compute_dem_param, extract_topo_param, compute_horizon, downscale_climate, export), each reusing its output when up to date (status()). Their outputs are mp.terrain (DEM parameters), mp.points (points or cluster centroids), mp.horizons and mp.downscaled, read from the outputs folder when first used. 
+
+
+
+**Args:**
+ 
+ - <b>`config_file`</b> (str, Path or dict):  config.yml, or the configuration as a dictionary 
+ - <b>`overrides`</b> (dict):  values replacing those of the config, as dotted keys ({'sampling.toposub.n_clusters': 30})  or nested sections. Missing keys take the defaults of config_schema.SCHEMA, and the values are checked  (ConfigError lists every problem). 
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L74"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.__init__`
 
 ```python
-__init__(config_file)
+__init__(config_file, overrides=None)
 ```
 
 
@@ -35,11 +47,53 @@ __init__(config_file)
 
 
 
+---
+
+#### <kbd>property</kbd> Topoclass.da_horizon
+
+Horizon angles of the points (outputs/da_horizon.nc), (azimuth, point_name), in radians. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.downscaled
+
+Downscaled points (outputs/downscaled/down.zarr), (point_name, time), opened lazily. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.downscaled_pts
+
+Downscaled points (outputs/downscaled/down.zarr), (point_name, time), opened lazily. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.horizons
+
+Horizon angles of the points (outputs/da_horizon.nc), (azimuth, point_name), in radians. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.needs
+
+What the target variables of the project take (variables.from_config): the variables downscaled (those of outputs.variables, and those its exports need), the ERA5 fields, the DEM parameters, the horizons and the solar geometry. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.points
+
+Points of the project (outputs/df_centroids.pck): cluster centroids, points of a csv, or DEM cells. 
+
+---
+
+#### <kbd>property</kbd> Topoclass.terrain
+
+DEM parameters (outputs/ds_param.nc): elevation, slope, aspect, svf, and the cluster maps. 
+
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L721"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1340"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.check_physics`
 
@@ -71,7 +125,7 @@ Run physics-consistency checks on the downscaled outputs (see topo_checks.py) an
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L222"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L357"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.compute_dem_param`
 
@@ -79,13 +133,11 @@ Run physics-consistency checks on the downscaled outputs (see topo_checks.py) an
 compute_dem_param()
 ```
 
-
-
-
+Slope, aspect and sky view factor of the DEM, in outputs/ds_param.nc. The sky view factor, the slow one, is computed only if the project needs it (the target variables, see needs, or the clustering features). An existing file is reused if it was made from the same DEM, and recomputed otherwise (see status()). 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L588"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1074"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.compute_horizon`
 
@@ -93,11 +145,11 @@ compute_dem_param()
 compute_horizon()
 ```
 
-Horizon angles of the points (df_centroids), every dem.horizon_increments degrees, along straight rays from each point (topo_param.compute_horizon_points). Saved to outputs/da_horizon.nc and as the columns hori_azi_<azimuth> of df_centroids. An existing horizon file is loaded if it holds these points (names and positions), and recomputed otherwise. 
+Horizon angles of the points (df_centroids), every dem.horizon_increments degrees, along straight rays from each point (topo_param.compute_horizon_points). Saved to outputs/da_horizon.nc and as the columns hori_azi_<azimuth> of df_centroids. An existing horizon file is reused if it was made from the same DEM, points and increment (or, for a file of an earlier version, if it holds these points), and recomputed otherwise. 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L561"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1047"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.compute_solar_geometry`
 
@@ -117,7 +169,7 @@ The downscaling does not need it: it computes the solar geometry of each block o
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L622"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1115"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.downscale_climate`
 
@@ -127,9 +179,36 @@ downscale_climate()
 
 Downscale the climate forcing to the points, into the zarr store outputs/downscaled/<zarr_store> (topo_scale_zarr.ClimateDownscaler). 
 
+The store is computed again when the points, horizons, DEM parameters, the variables or grid of the climate store, or the settings (climate and toposcale sections, outputs.variables) changed. Otherwise only the time steps of the project period that are not in the store yet (a later project.end), or whose climate data were written again since (ERA5T days fetched again by get_era5()), are computed: the rest of the store is kept. A run stopped half way resumes where it stopped. 
+
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L259"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L626"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+### <kbd>method</kbd> `Topoclass.export`
+
+```python
+export(name=None, force=False, **options)
+```
+
+Write exports of the downscaled points: one export (name, with the options of its to_*() method), or those of outputs.exports. An export is skipped when the files it wrote are there and were made from the same downscaled store with the same options (records in outputs/exports.json). 
+
+
+
+**Args:**
+ 
+ - <b>`name`</b> (str):  export to write (see topo_export.EXPORTS). Default: those of outputs.exports 
+ - <b>`force`</b> (bool):  write even if up to date 
+ - <b>`**options`</b>:  options of the export given by name 
+
+
+
+**Example:**
+ mp.export('cryogrid', precip_partition='continuous') 
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L734"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.extract_pts_param`
 
@@ -151,7 +230,7 @@ Function to use a list point as input rather than cluster centroids from DEM seg
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L286"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L761"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.extract_topo_cluster_param`
 
@@ -171,7 +250,7 @@ Function to segment a DEM in clusters and retain only the centroids of each clus
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L489"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L972"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.extract_topo_param`
 
@@ -179,11 +258,11 @@ Function to segment a DEM in clusters and retain only the centroids of each clus
 extract_topo_param()
 ```
 
-Function to select which 
+Points of the project (sampling.method): cluster centroids (toposub), points of a csv file (points) or all DEM cells (grid), with their DEM parameters, in outputs/df_centroids.pck. An existing file is reused if it was made with the same sampling settings, DEM parameters and input files, and recomputed otherwise. 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L809"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1430"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.get_WMO_observations`
 
@@ -195,7 +274,7 @@ Function to download and parse in-situ data from WMO database
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L752"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1371"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.get_era5`
 
@@ -203,13 +282,11 @@ Function to download and parse in-situ data from WMO database
 get_era5()
 ```
 
-
-
-
+Fetch the ERA5 of the project period and extent into the climate store (only what is missing). 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L757"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1377"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.get_era5_snowmapper`
 
@@ -225,7 +302,7 @@ Funtion to call fetching of ERA5 data
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L805"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1426"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.get_ifs_forecast`
 
@@ -239,7 +316,7 @@ get_ifs_forecast()
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L795"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1416"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.get_lastday`
 
@@ -253,7 +330,7 @@ get_lastday()
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L165"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L298"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.load_project`
 
@@ -261,11 +338,11 @@ get_lastday()
 load_project()
 ```
 
-Function to load pre-existing TopoPyScale project saved in files 
+Read the outputs of a project already run: DEM parameters, points, horizons, downscaled points (and the solar geometry if saved). They are also read when first used (mp.terrain, mp.points, mp.horizons, mp.downscaled), so this is only needed to read them all at once. 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L802"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1423"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.remap_netcdf`
 
@@ -279,7 +356,37 @@ remap_netcdf(filepath, file_type)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L229"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L548"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+### <kbd>method</kbd> `Topoclass.run`
+
+```python
+run(until='exports', rerun_from=None)
+```
+
+Run the steps of the project in order: climate (get_era5), dem_param, sampling, horizons, downscaling and exports (outputs.exports). Each step reuses its output when it is up to date (see status()), so running again after a change recomputes only what the change affects. 
+
+
+
+**Args:**
+ 
+ - <b>`until`</b> (str):  last step to run. Default: exports 
+ - <b>`rerun_from`</b> (str):  recompute this step and the steps after it even if they are up to date 
+
+
+
+**Returns:**
+ 
+ - <b>`dataframe`</b>:  status() after the run 
+
+
+
+**Example:**
+ mp = Topoclass('config.yml') mp.run()                         # or, from a terminal: topopyscale run mp.run(until='sampling')         # look at the clusters before downscaling 
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L704"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.search_optimum_number_of_clusters`
 
@@ -304,7 +411,30 @@ Function to test what would be an appropriate number of clusters
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L894"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L515"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+### <kbd>method</kbd> `Topoclass.status`
+
+```python
+status()
+```
+
+State of the outputs of each step: up to date, out of date (with what changed), missing, or made by an earlier version. 
+
+A step after one that is missing or out of date is out of date too: it is recomputed after it, unless the new output of the step before gives it the same inputs. 
+
+Horizons are 'not needed' when no target variable needs the shortwave. 
+
+
+
+**Returns:**
+ 
+ - <b>`dataframe`</b>:  one row per step (dem_param, sampling, horizons, downscaling): file, state, changes, and the 
+ - <b>`TopoPyScale that made the output (made with`</b>:  version, and git commit if it came from git) 
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1512"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_crocus`
 
@@ -323,7 +453,7 @@ function to export toposcale output to crocus format .nc. This functions saves o
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L862"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1480"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_cryogrid`
 
@@ -341,7 +471,7 @@ wrapper function to export toposcale output to cryosgrid format from TopoClass
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L888"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1506"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_fsm`
 
@@ -353,7 +483,7 @@ function to export toposcale output to FSM format, one file per point, written b
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L973"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1588"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_geotop`
 
@@ -365,7 +495,7 @@ function to export toposcale output to FSM format
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L979"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1594"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_musa`
 
@@ -406,7 +536,7 @@ Writes daily forcing files, mask.nc, and DEM.nc ('grid') or points_meta.csv ('po
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L948"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1566"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_netcdf`
 
@@ -425,7 +555,7 @@ function to export toposcale output to one single generic netcdf format, compres
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L935"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1553"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_snowmodel`
 
@@ -439,7 +569,7 @@ function to export toposcale output to snowmodel format .ascii, for single stati
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L967"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1582"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_snowpack`
 
@@ -451,7 +581,7 @@ function to export toposcale output to FSM format
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L910"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1528"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.to_surfex`
 
@@ -475,7 +605,7 @@ function to export toposcale output to surfex format .nc. This functions saves o
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L799"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1420"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Topoclass.unzip_file`
 
@@ -487,20 +617,72 @@ unzip_file(filepath)
 
 
 
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L83"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+### <kbd>method</kbd> `Topoclass.update`
+
+```python
+update(overrides=None, **sections)
+```
+
+Change the configuration of the project. The steps run after it reuse the outputs that the change does not affect, and recompute the others (see status()). 
+
+
+
+**Args:**
+ 
+ - <b>`overrides`</b> (dict):  values to change, as dotted keys ({'sampling.toposub.n_clusters': 30}) or nested  sections 
+ - <b>`**sections`</b>:  sections to change, e.g. sampling={'toposub': {'n_clusters': 30}} 
+
+
+
+**Example:**
+ mp.update({'project.end': '2021-12-31'}) mp.status()          # which outputs the change makes out of date mp.downscale_climate() 
+
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1027"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1642"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `Plotting`
-Sub-Class with plotting functions for topoclass object 
+Maps of a project (mp.plot): its DEM parameters (ds_param, mp.terrain) and downscaled points (ds_down, mp.downscaled), read from the project. 
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1648"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
+### <kbd>method</kbd> `Plotting.__init__`
+
+```python
+__init__(project=None, ds_param=None, ds_down=None)
+```
+
+
 
 
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1078"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+#### <kbd>property</kbd> Plotting.ds_down
+
+
+
+
+
+---
+
+#### <kbd>property</kbd> Plotting.ds_param
+
+
+
+
+
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1708"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.horizon`
 
@@ -514,14 +696,14 @@ horizon()
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1060"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1690"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.map_center_clusters`
 
 ```python
 map_center_clusters(
     background_var='elevation',
-    cmap=<matplotlib.colors.ListedColormap object at 0x7f7f2ec1f120>,
+    cmap=<matplotlib.colors.ListedColormap object at 0x7f3526779de0>,
     hillshade=True,
     **kwargs
 )
@@ -533,7 +715,7 @@ map_center_clusters(
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1067"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1697"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.map_clusters`
 
@@ -547,7 +729,7 @@ map_clusters(**kwargs)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1053"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1683"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.map_terrain`
 
@@ -561,7 +743,7 @@ map_terrain(var='elevation', hillshade=True, **kwargs)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1036"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1666"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.map_variable`
 
@@ -570,7 +752,7 @@ map_variable(
     var='t',
     time_step=1,
     time=None,
-    cmap=<matplotlib.colors.LinearSegmentedColormap object at 0x7f7f2e926390>,
+    cmap=<matplotlib.colors.LinearSegmentedColormap object at 0x7f35263b9610>,
     hillshade=True,
     **kwargs
 )
@@ -582,7 +764,7 @@ map_variable(
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1075"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1705"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.solar_geom`
 
@@ -596,7 +778,7 @@ solar_geom()
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1072"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topoclass.py#L1702"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `Plotting.timeseries`
 
@@ -609,8 +791,3 @@ timeseries()
 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._

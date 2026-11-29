@@ -40,9 +40,9 @@ climate:
     accumulation_window: 1h           # (optional) window of the accumulated radiation and precipitation, ending at the time stamp. Default: what the climate store holds (the timestep for ERA5 fetched by TopoPyScale)
 
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
-    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]
+    plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
     download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
-    realtime: False                   # (optional) CDS only. Set project.end to the last full day available and clean outputs/downscaled/
+    realtime: False                   # (optional) CDS only. Set project.end to the last full day available: each run downscales the new days
     data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
     gdex_root:                        # (optional) gdex only: path or URL of GDEX d633000. Default /gdex/data/d633000 on NCAR systems, else OSDF over HTTPS
     cds_download_format: unarchived   # (optional) unarchived or zip, both are read
@@ -87,7 +87,7 @@ toposcale:
   SW_terrain_albedo: 0                    # (optional) albedo of the surrounding terrain reflecting shortwave to the point (output SW_terrain). 0: off. Default 0
   wind_downscaling:                       # (optional) wind options, applied to the pressure-level wind at the point. Default: none
     surface_blend: 0                      # weight of the ERA5 10 m wind (fetched with the surface fields when > 0): 0 (off), a value in [0, 1], or surface_effect (terrain weight of surface_effect). Default 0
-    terrain: none                         # none or liston_elder (MicroMet slope and curvature factors). Default none
+    terrain: none                         # none, liston_elder (MicroMet slope and curvature factors) or helbig (Helbig et al. 2017 factor of the 10 m wind; needs surface_blend). Default none
     slope_weight: 0.58                    # (optional) MicroMet slope weight. Default 0.58
     curvature_weight: 0.42                # (optional) MicroMet curvature weight. Default 0.42
     curvature_length: 500                 # (optional) MicroMet curvature length scale [m]. Default 500
@@ -110,7 +110,8 @@ toposcale:
 #.....................................................................................................
 outputs:
   directory: outputs                    # (optional) relative to the project directory, or absolute. Default outputs
-  variables: all                        # (optional) list of variables to downscale and store, e.g. ['t', 'tp', 'SW']. Default all
+  variables: all                        # (optional) target variables, e.g. [t, tp, SW]: only what they take is fetched and computed (see Variables and options). Default all
+  exports: []                           # (optional) exports written by mp.run() after the downscaling, e.g. [netcdf, fsm] or [{cryogrid: {precip_partition: continuous}}]. Default none
   file:
     clean_outputs: False                # (optional) remove the entire outputs/ directory when Topoclass is created
     clean_FSM: False                    # (optional) remove the fsm_sims/ and ensemble/ directories when Topoclass is created

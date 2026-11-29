@@ -218,7 +218,7 @@ Linear interpolation in height between the two pressure levels bracketing each p
 
 **Args:**
  
- - <b>`plev`</b> (dict):  'z' (geopotential height, m), 't', 'q', 'u', 'v', each (time, level, point).  Levels sorted by increasing pressure (the last level is the lowest in altitude) 
+ - <b>`plev`</b> (dict):  'z' (geopotential height, m), and any of 't', 'q', 'u', 'v', each (time, level, point).  Levels sorted by increasing pressure (the last level is the lowest in altitude) 
  - <b>`elevation`</b> (array):  point elevation [m], (point,) 
  - <b>`level_hpa`</b> (array):  pressure of the levels [hPa], (level,) 
 
@@ -226,12 +226,12 @@ Linear interpolation in height between the two pressure levels bracketing each p
 
 **Returns:**
  
- - <b>`dict`</b>:  't', 'q', 'u', 'v', 'p' (Pa), each (time, point) 
+ - <b>`dict`</b>:  those of 't', 'q', 'u', 'v' in plev, and 'p' (Pa) with 't', each (time, point) 
 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L240"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L241"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `q_from_dewpoint`
 
@@ -244,7 +244,7 @@ Specific humidity [kg kg-1] from dew point [K] and pressure [Pa] (Magnus, as met
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L247"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L248"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `vapor_pressure_from_q`
 
@@ -257,7 +257,7 @@ Vapour pressure [Pa] from specific humidity and pressure (exact inverse of q_fro
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L252"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L253"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `dewpoint_from_vp`
 
@@ -270,7 +270,7 @@ Dew point [K] from vapour pressure [Pa] (inverse of the Magnus formula of q_from
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L258"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L259"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `surface_signal`
 
@@ -295,7 +295,7 @@ ERA5 surface effect at the grid surface: 2 m temperature and dew point minus the
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L275"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L276"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `surface_correction`
 
@@ -323,7 +323,7 @@ Add the terrain-weighted surface effect to pressure-level temperature and humidi
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L297"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L298"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `mixing_ratio`
 
@@ -336,7 +336,7 @@ As meteo_util.mixing_ratio.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L302"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L303"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `vapor_pressure`
 
@@ -349,7 +349,7 @@ As meteo_util.vapor_pressure [Pa].
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L307"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L308"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `wind_speed_direction`
 
@@ -362,7 +362,7 @@ Wind speed [m s-1] and direction the wind blows from, clockwise from north [rad,
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L312"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L313"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `wind_components`
 
@@ -375,7 +375,7 @@ u, v [m s-1] of a wind of speed ws blowing from the direction wd (clockwise from
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L317"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L318"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `wind_terrain`
 
@@ -413,7 +413,7 @@ Wind weighting and diverting factors of MicroMet (Liston and Elder, 2006, eqs. 1
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L339"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L340"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `precipitation`
 
@@ -448,7 +448,7 @@ precipitation(
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L367"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L368"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `longwave`
 
@@ -482,7 +482,7 @@ Downwelling longwave [W m-2]: clear-sky emissivity at the point plus the cloud e
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L389"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L390"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `horizon_at_sun`
 
@@ -503,7 +503,7 @@ Horizon angle in the direction of the sun (nearest azimuth bin, as xarray .sel(m
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L406"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L407"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `shortwave`
 
@@ -552,7 +552,7 @@ Shortwave partition and terrain corrections.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L469"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/toposcale_core.py#L470"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `downscale_block`
 
@@ -572,7 +572,8 @@ downscale_block(
     surface=None,
     acc_hours=1,
     radiation=None,
-    wind=None
+    wind=None,
+    compute=None
 )
 ```
 
@@ -597,8 +598,9 @@ Downscale one block of time steps for a set of points.
  - <b>`point, 'fixed'`</b>:  273.15 K, a value [K], or an array (time, point)), 'diffuse_model' ('isotropic' or 
  - <b>`'hay_davies'), 'albedo' (of the surrounding terrain, scalar or (time, point); 0`</b>:  no reflection). 
  - <b>`Default`</b>:  fixed terrain temperature, isotropic diffuse, no reflection 
- - <b>`wind`</b> (dict):  wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],  surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight', 
- - <b>`'curvature_weight'. None`</b>:  pressure-level wind 
+ - <b>`wind`</b> (dict):  wind options (wind.setup): 'blend' (point,) weight of the ERA5 10 m wind surf['u10'],  surf['v10']; 'terrain' 'liston_elder' with 'curvature' (point,), 'slope_scale', 'slope_weight',  'curvature_weight', or 'helbig' with 'fine' (point,), the factor of the 10 m wind in the blend. None:  pressure-level wind 
+ - <b>`compute`</b> (set):  variables to compute (variables.resolve().compute): plev, surf, points and solar need only 
+ - <b>`hold what they take. None`</b>:  all of them. Each variable is computed by the same equations either way 
 
 
 
@@ -607,8 +609,3 @@ Downscale one block of time steps for a set of points.
  - <b>`dict of (time, point) arrays`</b>:  t, q, u, v, p, ws, wd, tp, precip_lapse_rate, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination; with surface, also t_pl, dT_surf, dTd_surf 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._

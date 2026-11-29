@@ -46,6 +46,18 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# per variable v of the store: filled_<v> (time steps written) and written_<v> (time.time_ns() of their last write
+# with new values, see written_stamps)
+WRITTEN = 'written'
+
+
+def _flag(v):
+    return f'filled_{v}'
+
+
+def _stamp(v):
+    return f'{WRITTEN}_{v}'
+
 GRID = 0.25
 STREAMS = ('plev', 'surf')
 STEP_HOURS = {'1h': 1, '3h': 3, '6h': 6}
@@ -102,6 +114,7 @@ class Task:
     key: str
     stream: str
     days: tuple
+    variables: tuple = ()      # CDS names to fetch; empty: all the variables of the stream in the request
 
     def times(self, step):
         if self.stream == 'zsurf':
@@ -254,6 +267,9 @@ class Era5Store:
     def __init__(self, path, request, times, time_chunk=720, max_chunk_mb=16, compressor=None):
         self.path = Path(path)
         self.request = _jsonable(request)
+        # the variables asked for: those fetched. The store may hold more (request: all it holds), filled by the
+        # projects that need them: each variable records its own time steps
+        self.wanted = {s: [SHORT_NAMES.get(v, v) for v in self.request.get(f'{s}_variables') or []] for s in STREAMS}
         self.step = self.request['timestep']
         self.acc_hours = int(self.request.get('accumulation_hours') or 1)
         self.times = pd.DatetimeIndex(times)
@@ -262,6 +278,11 @@ class Era5Store:
         if self.exists:
             self._check_request()
             self._extend()
+            self._ensure_flags()
+
+    def names(self, stream):
+        """Short names of the variables of a stream in the request ('plev' or 'surf')."""
+        return [SHORT_NAMES.get(v, v) for v in self.request.get(f'{stream}_variables') or []]
 
     @property
     def exists(self):
@@ -322,7 +343,7 @@ class Era5Store:
             return list(tasks)
         g = self._group()
         index = self._time_index()
-        flags = {s: g[f'filled_{s}'][:] for s in STREAMS}
+        flags = {v: g[_flag(v)][:] for s in STREAMS for v in self.names(s) if _flag(v) in g}
         out = []
         for task in tasks:
             if task.stream == 'zsurf':
@@ -330,8 +351,15 @@ class Era5Store:
                     out.append(task)
                 continue
             idx = index.get_indexer(task.times(self.step))
-            if (idx < 0).any() or not flags[task.stream][idx].all():
+            names = self.names(task.stream)
+            wanted = [v for v in names if v in self.wanted[task.stream]]
+            lacking = [v for v in wanted if (idx < 0).any() or v not in flags or not flags[v][idx].all()]
+            if lacking and len(lacking) == len(names):
                 out.append(task)
+            elif lacking:
+                # some variables only (added to the store, or those this project needs): fetched alone
+                cds = [c for c in self.request[f'{task.stream}_variables'] if SHORT_NAMES.get(c, c) in lacking]
+                out.append(Task(f'{task.key}_{"_".join(lacking)}', task.stream, task.days, tuple(cds)))
         return out
 
     # ---------------------------------------------------------------- checks
@@ -341,23 +369,21 @@ class Era5Store:
             raise ValueError(f'{self.path} was not written by era5_store (no era5_request attribute). Delete it, or '
                              f'set climate.<source>.zarr_store to another name')
         stored = json.loads(stored) if isinstance(stored, str) else stored
+        # variables: the store holds those it held and those requested. Only those requested are fetched (see
+        # missing): a project needing fewer leaves the others to the projects that need them
+        added = {}
+        for k in ('plev_variables', 'surf_variables'):
+            have = list(stored.get(k) or [])
+            new = [v for v in (self.request.get(k) or []) if v not in have]
+            self.request[k] = have + new
+            if new:
+                added[k] = new
         diff = [k for k in REQUEST_KEYS if not _same(stored.get(k), self.request.get(k))]
-        # fewer variables than the store holds: the store keeps fetching all of them
-        for k in [k for k in diff if k in ('plev_variables', 'surf_variables')
-                  and set(self.request.get(k) or []) < set(stored.get(k) or [])]:
-            self.request[k] = stored[k]
-            diff.remove(k)
-        # variables added to a stream: the stream is fetched again, the other one is kept
-        added = [k for k in diff if k in ('plev_variables', 'surf_variables')
-                 and set(stored.get(k) or []) < set(self.request.get(k) or [])]
         if added and not set(diff) - set(added):
             g = self._group('r+')
-            for k in added:
-                stream = k.split('_')[0]
-                g[f'filled_{stream}'][:] = 0
-                new = sorted(set(self.request[k]) - set(stored.get(k) or []))
-                logger.info(f'---> {self.path.name}: {", ".join(new)} added to the {stream} variables, the {stream} '
-                            f'stream is fetched again')
+            for k, new in added.items():
+                logger.info(f'---> {self.path.name}: {", ".join(new)} added to the {k.split("_")[0]} variables: '
+                            f'fetched for the period, the other variables are kept')
             g.attrs['era5_request'] = json.dumps(self.request)
             with warnings.catch_warnings():
                 warnings.filterwarnings('ignore', message='Consolidated metadata')
@@ -377,7 +403,7 @@ class Era5Store:
             ds = ds.rename({'z': 'z_surf'}) if 'z' in ds else ds
             names = ['z_surf']
         else:
-            requested = self.request[f'{stream}_variables']
+            requested = list(task.variables) or self.request[f'{stream}_variables']
             names = [SHORT_NAMES.get(v) for v in requested]
             if None in names:   # names unknown here: only their number is checked
                 names = None if len(ds.data_vars) == len(requested) else requested
@@ -436,6 +462,9 @@ class Era5Store:
         levels = np.asarray(self.request['levels'], dtype=float)
         nt = self.times.size
         flags = {f'filled_{s}': ('time', da.zeros(nt, dtype='uint8', chunks=self.time_chunk)) for s in STREAMS}
+        for v in self.names('plev') + self.names('surf'):
+            flags[_flag(v)] = ('time', da.zeros(nt, dtype='uint8', chunks=self.time_chunk))
+            flags[_stamp(v)] = ('time', da.zeros(nt, dtype='uint64', chunks=self.time_chunk))
         base = xr.Dataset(flags, coords={'time': self.times, 'level': levels, 'latitude': lat, 'longitude': lon},
                           attrs={'era5_request': json.dumps(self.request),
                                  'description': 'ERA5 for TopoPyScale, see TopoPyScale.era5_store',
@@ -502,8 +531,73 @@ class Era5Store:
         if (idx < 0).any() or not (np.diff(idx) == 1).all():
             raise ValueError(f'{task.key}: time steps not contiguous in the store')
         region = slice(int(idx[0]), int(idx[-1]) + 1)
+        self._ensure_flags()
+        changed = self._changed_steps(region, ds)
         self._to_zarr(ds, region={'time': region}, mode='r+')
-        self._group('r+')[f'filled_{task.stream}'][region] = 1
+        g = self._group('r+')
+        now = time.time_ns()
+        for v, mask in changed.items():
+            g[_flag(v)][region] = 1
+            if mask.any():
+                stamps = np.asarray(g[_stamp(v)][region], dtype='uint64')
+                stamps[mask] = now
+                g[_stamp(v)][region] = stamps
+        # the stream is complete at a time step when all its variables are
+        names = self.names(task.stream)
+        g[f'filled_{task.stream}'][region] = np.all([np.asarray(g[_flag(v)][region]) == 1 for v in names],
+                                                    axis=0).astype('uint8')
+
+    def _changed_steps(self, region, ds):
+        """
+        For each variable of ds, its time steps of region that ds changes: not written yet, or written with other
+        values. A month fetched again (the current month of a realtime project) keeps the stamps of its days that
+        ERA5 did not change, so that only the others are downscaled again.
+        """
+        g = self._group()
+        out = {}
+        with xr.open_zarr(str(self.path), consolidated=False) as old:
+            for v in ds.data_vars:
+                changed = np.asarray(g[_flag(v)][region]) == 0 if _flag(v) in g else np.ones(ds.sizes['time'], bool)
+                if not changed.all() and v in old:
+                    prev = old[v].isel(time=region).transpose(*ds[v].dims).values
+                    new = ds[v].values
+                    same = (prev == new) | (np.isnan(prev) & np.isnan(new))
+                    changed |= ~same.reshape(same.shape[0], -1).all(axis=1)
+                out[v] = changed
+        return out
+
+    def _ensure_flags(self):
+        """
+        Fill flags and write stamps of each variable of the request, added to stores written before they existed:
+        from the flag of the stream (the stores tracked whole streams), stamps zero (unknown).
+        """
+        if not self.exists:
+            return
+        g = self._group()
+        nt = g['time'].shape[0]
+        new = {}
+        for s in STREAMS:
+            for v in self.names(s):
+                if _flag(v) not in g:
+                    new[_flag(v)] = ('time', da.zeros(nt, dtype='uint8', chunks=self.time_chunk))
+                if _stamp(v) not in g:
+                    new[_stamp(v)] = ('time', da.zeros(nt, dtype='uint64', chunks=self.time_chunk))
+        if not new:
+            return
+        self._to_zarr(xr.Dataset(new), mode='a', compute=False,
+                      encoding={k: {'chunks': (self.time_chunk,)} for k in new})
+        g = self._group('r+')
+        for s in STREAMS:
+            for v in self.names(s):
+                if _flag(v) in new and v in g and f'filled_{s}' in g:
+                    # a variable the stream held before the flags per variable: filled where the stream was
+                    g[_flag(v)][:] = np.asarray(g[f'filled_{s}'][:])
+                if _stamp(v) in new and WRITTEN in g:
+                    g[_stamp(v)][:] = np.asarray(g[WRITTEN][:])
+            names = self.names(s)
+            if names and f'filled_{s}' in g:
+                g[f'filled_{s}'][:] = np.all([np.asarray(g[_flag(v)][:]) == 1 for v in names],
+                                             axis=0).astype('uint8')
 
 
 def _jsonable(x):
@@ -527,10 +621,41 @@ def _same(a, b):
     return a == b
 
 
-def store_gaps(store, start, end):
+def written_stamps(store, times, variables=None):
+    """
+    When each of the time steps times was last written to a climate store with new values, as an array of uint64:
+    the sum over the variables (short names, default all) of the time.time_ns() of their last write. Stamps only
+    grow, so the sum changes whenever one of the variables is written again with new values. A downscaled time step
+    whose stamp differs from the one it was computed from is computed again. Zero for time steps of a store
+    written before the stamps existed, or built from netCDF files (fetch_era5.netcdf_to_zarr): their changes are not
+    seen.
+    """
+    out = np.zeros(len(times), dtype='uint64')
+    g = zarr.open_group(str(store), mode='r', use_consolidated=False)
+    names = [n for n, _ in g.arrays() if n.startswith(f'{WRITTEN}_')]
+    if variables is not None:
+        names = [n for n in names if n[len(WRITTEN) + 1:] in set(variables)]
+    if not names and WRITTEN in g:          # stores of the 1.2 development: one stamp for all variables
+        names = [WRITTEN]
+    if not names:
+        return out
+    with xr.open_zarr(str(store), consolidated=False) as ds:
+        index = pd.DatetimeIndex(ds.time.values)
+    idx = index.get_indexer(pd.DatetimeIndex(times))
+    with np.errstate(over='ignore'):
+        stamps = np.sum([np.asarray(g[n][:], dtype='uint64') for n in names], axis=0, dtype='uint64')
+    out[idx >= 0] = stamps[idx[idx >= 0]]
+    return out
+
+
+def store_gaps(store, start, end, variables=None):
     """
     What a store lacks to cover the period [start, end]: a list of messages, empty if complete. None for a store
     without filled flags (built from netCDF files by fetch_era5.netcdf_to_zarr), which is not checked.
+
+    Args:
+        variables (list): short names of the variables needed (variables.Needs.plev + surf). Default: all the
+            variables of the store
     """
     g = zarr.open_group(str(store), mode='r')
     if 'filled_plev' not in g:
@@ -545,11 +670,23 @@ def store_gaps(store, start, end):
         if (idx < 0).any():
             gaps.append(f'{(idx < 0).sum()} time steps outside the store ({index[0]} to {index[-1]})')
         inside = idx[idx >= 0]
-        for s in STREAMS:
-            missing = period[idx >= 0][ds[f'filled_{s}'].values[inside] == 0]
-            if missing.size:
-                gaps.append(f'{missing.size} {s} time steps (from {missing[0]})')
-        if 'z_surf' not in ds or not np.isfinite(ds.z_surf.values).all():
+        if variables is None:
+            for s in STREAMS:
+                missing = period[idx >= 0][ds[f'filled_{s}'].values[inside] == 0]
+                if missing.size:
+                    gaps.append(f'{missing.size} {s} time steps (from {missing[0]})')
+        else:
+            for v in [v for v in variables if v != 'z_surf']:
+                if v not in ds:
+                    gaps.append(f'{v} (not in the store)')
+                    continue
+                flag = ds[_flag(v)].values[inside] if _flag(v) in ds else \
+                    ds[f'filled_{"plev" if v in REQUIRED["plev"] else "surf"}'].values[inside]
+                missing = period[idx >= 0][flag == 0]
+                if missing.size:
+                    gaps.append(f'{missing.size} time steps of {v} (from {missing[0]})')
+        if (variables is None or 'z_surf' in variables) and ('z_surf' not in ds or
+                                                            not np.isfinite(ds.z_surf.values).all()):
             gaps.append('the surface geopotential')
     return gaps
 
@@ -656,6 +793,8 @@ def import_legacy(store, tasks, legacy, area, plev_variables, surf_variables):
     left, n = [], 0
     for task in tasks:
         ds = legacy.read(task, store.step, area, store.task_times(task), levels=store.request['levels'])
+        if ds is not None and task.variables:
+            ds = ds[[SHORT_NAMES.get(v, v) for v in task.variables if SHORT_NAMES.get(v, v) in ds]]
         if ds is not None:
             try:
                 store.write(task, ds)
