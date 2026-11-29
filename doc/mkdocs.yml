@@ -46,6 +46,7 @@ nav:
         - config_check: TopoPyScale.config_check.md
         - config_schema: TopoPyScale.config_schema.md
         - provenance: TopoPyScale.provenance.md
+        - variables: TopoPyScale.variables.md
         - cli: TopoPyScale.cli.md
 
 

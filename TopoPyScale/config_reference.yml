@@ -110,7 +110,7 @@ toposcale:
 #.....................................................................................................
 outputs:
   directory: outputs                    # (optional) relative to the project directory, or absolute. Default outputs
-  variables: all                        # (optional) list of variables to downscale and store, e.g. ['t', 'tp', 'SW']. Default all
+  variables: all                        # (optional) target variables, e.g. [t, tp, SW]: only what they take is fetched and computed (see Variables and options). Default all
   exports: []                           # (optional) exports written by mp.run() after the downscaling, e.g. [netcdf, fsm] or [{cryogrid: {precip_partition: continuous}}]. Default none
   file:
     clean_outputs: False                # (optional) remove the entire outputs/ directory when Topoclass is created

@@ -16,6 +16,7 @@ TODO;
 - **MICROMET_HEADER**
 - **GEOTOP_HEADER**
 - **EXPORTS**
+- **EXPORT_VARIABLES**
 
 ---
 
@@ -569,7 +570,7 @@ Date,AirT,WindS,WindDr,RelHum,Swglob,Swout,Lwin,Lwout,Iprec,AirPressure 01/09/20
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_export.py#L1874"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_export.py#L1892"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `parse_exports`
 

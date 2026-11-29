@@ -96,23 +96,19 @@ def extract_pts_param(df_pts, ds_param, method='nearest'):
         method (str): sampling method. Supported 'nearest', 'linear' interpolation, 'idw' interpolation (inverse-distance weighted)
 
     Returns: 
-        dataframe: df_pts updated with new columns ['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf']
+        dataframe: df_pts updated with new columns ['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf'],
+        those of ds_param (svf is computed only when the project needs it)
     """
     logger.info('\n---> Extracting DEM parameters for the given list of point coordinates')
-    # delete columns in case they already exist
-    df_pts = df_pts.drop(['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf'], errors='ignore')
-    # create columns, filled with 0
-    df_pts[['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf']] = 0.0
+    cols = [c for c in ['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf'] if c in ds_param]
+    # delete columns in case they already exist, then create them, filled with 0
+    df_pts = df_pts.drop(columns=['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf'], errors='ignore')
+    df_pts[cols] = 0.0
 
     if method == 'nearest':
         for row in df_pts.itertuples():
             d_mini = ds_param.sel(x=row.x, y=row.y, method='nearest')
-            df_pts.loc[row.Index, ['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf']] = np.array((d_mini.elevation.values,
-                                                                                                   d_mini.slope.values,
-                                                                                                   d_mini.aspect.values,
-                                                                                                   d_mini.aspect_cos,
-                                                                                                   d_mini.aspect_sin,
-                                                                                                   d_mini.svf.values)).astype('float64')
+            df_pts.loc[row.Index, cols] = np.array([d_mini[c].values for c in cols]).astype('float64')
     elif method == 'idw' or method == 'linear':
         for row in df_pts.itertuples():
             ind_lat = np.abs(ds_param.y-row.y).argmin()
@@ -137,12 +133,7 @@ def extract_pts_param(df_pts, ds_param, method='nearest'):
                               )
             dw = xr.Dataset.weighted(ds_param_pt, da_idw)
             d_mini = dw.sum(['x', 'y'], keep_attrs=True)
-            df_pts.loc[row.Index, ['elevation', 'slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf']] = np.array((d_mini.elevation.values,
-                                                                                                   d_mini.slope.values,
-                                                                                                   d_mini.aspect.values,
-                                                                                                   d_mini.aspect_cos,
-                                                                                                   d_mini.aspect_sin,
-                                                                                                 d_mini.svf.values))
+            df_pts.loc[row.Index, cols] = np.array([d_mini[c].values for c in cols]).astype('float64')
     else:
         raise ValueError('ERROR: Method not implemented. Only nearest, linear or idw available')
     return df_pts
@@ -194,7 +185,7 @@ def open_dem(dem_file):
 
 
 def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'), output_folder='outputs',
-                      n_processes=1, attrs=None):
+                      n_processes=1, attrs=None, svf=True):
     """
     Function to compute and derive DEM parameters: slope, aspect (gradient_d8), sky view factor (sky_view_factor).
     An existing file is loaded as is; it is rewritten only if parameters are missing from it.
@@ -206,6 +197,8 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         output_folder (str): folder of fname, in project_directory
         n_processes (int): number of processes computing the sky view factor
         attrs (dict): global attributes added to a new file (e.g. its provenance)
+        svf (bool): compute the sky view factor, the slow parameter. False when the project does not need it (see
+            variables.py): an existing svf is kept
 
     Returns:  
         dataset: x, y, elev, slope, aspect, svf
@@ -269,13 +262,20 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         else:
             raise e
 
-    missing = [v for v in ['slope', 'aspect', 'aspect_cos', 'aspect_sin', 'svf'] if v not in var_in]
+    wanted = ['slope', 'aspect', 'aspect_cos', 'aspect_sin'] + (['svf'] if svf else [])
+    missing = [v for v in wanted if v not in var_in]
     if file_ds.is_file() and not missing:
         # not rewritten: nothing was computed. Loaded in memory and closed, as the clustering writes to this file
         ds.close()
-        logger.info(f'---> {fname} holds all DEM parameters: loaded')
+        logger.info(f'---> {fname} holds the DEM parameters needed: loaded')
         return xr.load_dataset(file_ds)
-    logger.info('---> Computing the DEM parameters (slope, aspect, svf)')
+    logger.info(f'---> Computing the DEM parameters ({", ".join(missing)})')
+    if file_ds.is_file() and Path(dem_file).is_file():
+        # parameters added to an existing file: computed from the DEM, not from its elevation as stored (packed on
+        # 16 bits), so that they are the same as computed with the others
+        dem = open_dem(dem_file).elevation
+        if dem.shape == ds.elevation.transpose('y', 'x').shape:
+            dem_arr = dem.transpose('y', 'x').values
 
     if ('slope' not in var_in) or ('aspect' not in var_in):
         logger.info('Computing slope and aspect ...')
@@ -287,7 +287,7 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
         if 'aspect_sin' not in var_in:
             ds['aspect_sin'] = (["y", "x"], np.sin(np.deg2rad(aspect)))
 
-    if 'svf' not in var_in:
+    if svf and 'svf' not in var_in:
         logger.info('Computing svf ...')
         svf = sky_view_factor(np.double(dem_arr), dx, dy, n_processes=n_processes)
         ds['svf'] = (["y", "x"], svf)
@@ -301,17 +301,18 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
     ds.aspect.attrs = {'units': 'rad'}
     ds.aspect_cos.attrs = {'units': 'cosinus'}
     ds.aspect_sin.attrs = {'units': 'sinus'}
-    ds.svf.attrs = {'units': 'ratio', 'standard_name': 'svf', 'long_name': 'Sky view factor'}
+    if 'svf' in ds:
+        ds.svf.attrs = {'units': 'ratio', 'standard_name': 'svf', 'long_name': 'Sky view factor'}
 
     if file_ds.is_file():
         te.to_netcdf(ds, fname=pdir / output_folder / 'tmp' / fname)
         ds = None
         shutil.move(pdir / output_folder / 'tmp' /fname, file_ds)
-        ds = xr.open_dataset(file_ds)
     else:
         te.to_netcdf(ds, fname=file_ds)
-
-    return ds
+    # the parameters as stored (packed on 16 bits): the points are the same whether ds_param.nc was just computed
+    # or read by a later run
+    return xr.load_dataset(file_ds)
 
 
 def compute_horizon(dem_file, azimuth_inc=30, n_processes=1, fname='da_horizon_grid.nc',

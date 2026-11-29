@@ -182,6 +182,9 @@ def _summary(cfg):
     exports = ', '.join(n for n, _ in te.parse_exports(c.outputs.exports)) or 'none'
     lines.append(f'  exports    {exports}')
     lines.append(f'  cores      {c.project.parallelization.setting.multicore.CPU_cores}')
+    from TopoPyScale import variables as tv
+    lines.append('  what the target variables take:')
+    lines += [f'    {line}' for line in tv.from_config(c).describe()]
     return '\n'.join(lines)
 
 

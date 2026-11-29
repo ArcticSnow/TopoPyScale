@@ -91,9 +91,9 @@ def test_climate_data_written_again_recompute_their_time_steps(case, tmp_path, c
     quiet(mp.run, until='downscaling')
     # get_era5() wrote June 19 again (realtime: ERA5T revised): new stamps for its time steps
     g = zarr.open_group(str(tmp_path / 'p' / 'inputs' / 'climate' / 'ERA5.zarr'), mode='r+', use_consolidated=False)
-    stamps = g['written'][:]
+    stamps = g['written_t'][:]
     stamps[24:48] += 1
-    g['written'][:] = stamps
+    g['written_t'][:] = stamps
     st = mp.status()
     assert 'climate data written again' in st.loc['downscaling', 'changes']
     computed.clear()

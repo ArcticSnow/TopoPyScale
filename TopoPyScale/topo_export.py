@@ -1871,6 +1871,24 @@ EXPORTS = {
 }
 
 
+# downscaled variables each export reads: added to the target variables of a project that asks for the export
+# (variables.from_config). netcdf writes the variables the store holds
+_FORCING = ('t', 'q', 'p', 'ws', 'tp', 'SW', 'LW')
+EXPORT_VARIABLES = {
+    'netcdf': (),
+    'fsm': _FORCING,
+    'fsm2oshd': ('t', 'q', 'p', 'ws', 'tp', 'SW_direct', 'SW_diffuse', 'LW'),
+    'cryogrid': _FORCING,
+    'crocus': _FORCING + ('u', 'v', 'wd'),
+    'surfex': _FORCING + ('wd',),
+    'snowmodel': ('t', 'q', 'p', 'ws', 'wd', 'tp'),
+    'snowpack': _FORCING + ('wd',),
+    'geotop': _FORCING + ('wd',),
+    'tc': _FORCING + ('wd',),
+    'musa': _FORCING,
+}
+
+
 def parse_exports(value):
     """
     The exports of outputs.exports as (name, options) pairs.

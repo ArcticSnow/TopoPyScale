@@ -31,6 +31,7 @@ from TopoPyScale import era5_store as es
 from TopoPyScale import log as tps_log
 from TopoPyScale import config_schema
 from TopoPyScale import provenance as pv
+from TopoPyScale import variables as tv
 from datetime import datetime
 from TopoPyScale import solar_geom as sg
 from TopoPyScale import topo_export as te
@@ -352,20 +353,43 @@ class Topoclass(object):
 
     def compute_dem_param(self):
         """
-        Slope, aspect and sky view factor of the DEM, in outputs/ds_param.nc. An existing file is reused if it was
-        made from the same DEM, and recomputed otherwise (see status()).
+        Slope, aspect and sky view factor of the DEM, in outputs/ds_param.nc. The sky view factor, the slow one, is
+        computed only if the project needs it (the target variables, see needs, or the clustering features). An
+        existing file is reused if it was made from the same DEM, and recomputed otherwise (see status()).
         """
         self._prepare_dem()
         fname = self.config.outputs.path / self.config.outputs.file.ds_param
         expected = self._expected('dem_param')
         self._reuse(fname, self._saved('dem_param'), expected)
         self._set('dem_param', None)
+        if not self.needs.svf:
+            logger.info('---> Sky view factor not needed by the target variables and clustering features: skipped')
         self.toposub.ds_param = tp.compute_dem_param(self.config.dem.filepath,
                                                      fname=self.config.outputs.file.ds_param,
                                                      project_directory=self.config.project.directory,
                                                      output_folder=self.config.outputs.path,
                                                      n_processes=self.config.project.parallelization.setting.multicore.CPU_cores,
-                                                     attrs={pv.ATTR: pv.dumps(expected)})
+                                                     attrs={pv.ATTR: pv.dumps(expected)}, svf=self.needs.svf)
+
+    @property
+    def needs(self):
+        """
+        What the target variables of the project take (variables.from_config): the variables downscaled (those of
+        outputs.variables, and those its exports need), the ERA5 fields, the DEM parameters, the horizons and the
+        solar geometry.
+        """
+        return tv.from_config(self.config)
+
+    def _dem_parameters(self):
+        """DEM parameters of ds_param for the points: those in the file and those the project needs."""
+        ds = self.__dict__.get('_state', {}).get('dem_param')
+        have = set()
+        if ds is not None:
+            have = {v for v in ('slope', 'aspect', 'svf') if v in ds}
+        elif self._output_path('dem_param').is_file():
+            with xr.open_dataset(self._output_path('dem_param'), engine='h5netcdf') as d:
+                have = {v for v in ('slope', 'aspect', 'svf') if v in d}
+        return sorted(have | {'slope', 'aspect'} | ({'svf'} if self.needs.svf else set()))
 
     # ------------------------------------------------------------------ provenance of the outputs
     def _output_path(self, step):
@@ -405,7 +429,9 @@ class Topoclass(object):
             return pv.record(step, {}, {'dem': pv.file_signature(c.dem.filepath)})
         if step == 'sampling':
             method = c.sampling.method.lower()
-            settings, inputs = {'method': method, 'epsg': c.dem.epsg}, {'dem_param': pv.signature(self._saved('dem_param'))}
+            # the DEM parameters the points get: with the sky view factor added, the points are computed again
+            settings = {'method': method, 'epsg': c.dem.epsg, 'dem_parameters': self._dem_parameters()}
+            inputs = {'dem_param': pv.signature(self._saved('dem_param'))}
             if method in ('toposub', 'cluster', 'clusters'):
                 t = c.sampling.toposub
                 settings['toposub'] = {k: t[k] for k in ['clustering_method', 'n_clusters', 'random_seed',
@@ -428,6 +454,7 @@ class Topoclass(object):
                               'points': pv.frame_signature(df, ['point_name', 'x', 'y'])})
         if step == 'downscaling':
             src = c.climate[c.project.climate]
+            needs = self.needs
             # the period is not a setting: the time steps of the store are followed one by one (_downscaling_plan)
             settings = {'epsg': c.dem.epsg,
                         'climate': {'source': c.project.climate, 'store': src.zarr_store, 'timestep': src.timestep,
@@ -435,12 +462,13 @@ class Topoclass(object):
                                     'precip_lapse_rate': c.climate.precip_lapse_rate,
                                     'precip_lapse_rate_max_factor': c.climate.precip_lapse_rate_max_factor},
                         'toposcale': {k: v for k, v in dict(c.toposcale).items() if k not in _NOT_RESULTS},
-                        'variables': c.outputs.variables}
+                        'variables': needs.targets}
             store = c.climate.path / src.zarr_store
             points = pv.signature(self._saved('sampling')) or pv.frame_signature(df, ['point_name', 'x', 'y'])
-            inputs = {'points': points, 'horizons': pv.signature(self._saved('horizons')),
+            inputs = {'points': points,
+                      'horizons': pv.signature(self._saved('horizons')) if needs.horizons else None,
                       'dem_param': pv.signature(self._saved('dem_param')),
-                      'climate_store': pv.climate_layout(store)}
+                      'climate_store': pv.climate_layout(store, needs.plev + needs.surf)}
             se_cfg = c.toposcale.surface_effect or {}
             for k in ['coefficients', 'context_dem']:
                 if se_cfg.get(k):
@@ -480,13 +508,17 @@ class Topoclass(object):
         A step after one that is missing or out of date is out of date too: it is recomputed after it, unless the
         new output of the step before gives it the same inputs.
 
+        Horizons are 'not needed' when no target variable needs the shortwave.
+
         Returns:
             dataframe: one row per step (dem_param, sampling, horizons, downscaling): file, state, changes
         """
         rows, stale = [], None
         for step in ['dem_param', 'sampling', 'horizons', 'downscaling']:
             path = self._output_path(step)
-            if not path.exists():
+            if step == 'horizons' and not self.needs.horizons:
+                rows.append((step, path.name, 'not needed', 'no shortwave among the target variables'))
+            elif not path.exists():
                 rows.append((step, path.name, 'missing', ''))
             else:
                 diff = self._changes(step)
@@ -1030,6 +1062,9 @@ class Topoclass(object):
         points and increment (or, for a file of an earlier version, if it holds these points), and recomputed
         otherwise.
         """
+        if not self.needs.horizons:
+            logger.info('---> Horizons not needed by the target variables (no shortwave): skipped')
+            return
         self._prepare_dem()
         df = self.toposub.df_centroids
         if df is None:
@@ -1115,7 +1150,8 @@ class Topoclass(object):
         name = self.config.climate[self.config.project.climate].zarr_store
         store = self.config.climate.path / name
         if store.exists():
-            gaps = es.store_gaps(store, self.config.project.start, self.config.project.end)
+            needs = self.needs
+            gaps = es.store_gaps(store, self.config.project.start, self.config.project.end, needs.plev + needs.surf)
             if gaps:
                 raise ValueError(f'{name} lacks {", ".join(gaps)} of the project period. Run mp.get_era5() again: '
                                  f'it fetches only what is missing')
@@ -1141,7 +1177,7 @@ class Topoclass(object):
         Downscale the points from the climate zarr store into the zarr store of downscaled points: all of the
         project period into a new store (plan None or full), or the time steps of plan.todo into the existing store.
         """
-        variables = self.config.outputs.variables
+        needs = self.needs
         df = self.toposub.df_centroids
         surface = se.setup(df, self.config.toposcale.surface_effect, self.config.dem.filepath, self.config.dem.epsg)
         wind = wnd.setup(df, self.config.toposcale.wind_downscaling, getattr(self.toposub, 'ds_param', None),
@@ -1163,7 +1199,7 @@ class Topoclass(object):
             era5_zarr_path=self._climate_store(),
             output_path=downscaled_dir,
             df_centroids=self.toposub.df_centroids,
-            da_horizon=self.da_horizon,
+            da_horizon=self.da_horizon if needs.horizons else None,
             ds_solar=None,
             target_EPSG=self.config.dem.epsg,
             start_date=self.config.project.start,
@@ -1171,7 +1207,7 @@ class Topoclass(object):
             times=None if plan is None else plan.axis[span],
             time_offset=0 if plan is None else span.start,
             tstep=self.config.climate[self.config.project.climate].timestep,
-            varout=list(variables) if isinstance(variables, (list, tuple)) and len(variables) else None,
+            varout=needs.targets,
             interp_method=self.config.toposcale.interpolation_method,
             lw_terrain_flag=self.config.toposcale.LW_terrain_contribution,
             precip_lapse_rate_flag=self.config.climate.precip_lapse_rate,
@@ -1233,8 +1269,10 @@ class Topoclass(object):
         times = self._project_times()
         climate = c.climate.path / c.climate[c.project.climate].zarr_store
 
+        era5 = self.needs.plev + self.needs.surf
+
         def stamps_of(t):
-            return es.written_stamps(climate, t) if climate.exists() else np.zeros(len(t), dtype='uint64')
+            return es.written_stamps(climate, t, era5) if climate.exists() else np.zeros(len(t), dtype='uint64')
 
         def plan(mode, reasons, axis=times, done=None, stamps=None, todo=None, now=None):
             n = len(axis)
@@ -1513,11 +1551,8 @@ class Topoclass(object):
             file_out (str): name of export file
             variables (list str): list of variable to export. Default exports all variables
         """
-        if variables is None:
-            if (type(self.config.outputs.variables) is not list) or (self.config.outputs.variables is None):
-                variables = list(self.downscaled_pts.keys())
-            else:
-                variables = self.config.outputs.variables
+        if variables is None:       # the store holds the target variables (outputs.variables and the exports)
+            variables = list(self.downscaled_pts.keys())
 
         out_path = Path(self.config.outputs.path, file_out)
 

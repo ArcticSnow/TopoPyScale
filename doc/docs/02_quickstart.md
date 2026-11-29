@@ -26,6 +26,20 @@ mp.downscaled_pts            # the downscaled points (xarray dataset, from outpu
 
 The exports written after the downscaling are those of `outputs.exports` in `config.yml`, e.g. `exports: [netcdf, fsm]` (netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa; see [Outputs](05_outputs.md)). `mp.export('cryogrid', precip_partition='continuous')` writes one with other options.
 
+### Downscaling some variables only
+
+`outputs.variables` lists the target variables of a project, all of them by default. TopoPyScale works out what they take and does only that:
+
+```yaml
+outputs:
+  variables: [t]          # air temperature: ERA5 z and t on pressure levels, no surface field,
+                          # no sky view factor, no horizons, no solar geometry
+```
+
+`[t, SW]` adds the surface pressure and shortwave of ERA5, the sky view factor and the horizons; `[tp]` needs no pressure level. The variables the exports read are added (FSM reads `t`, `q`, `p`, `ws`, `tp`, `SW`, `LW`). `topopyscale check` shows what the targets take, and the table of [What each variable takes](12_variables.md#what-each-variable-takes) gives the details.
+
+Adding a variable later fetches only the ERA5 fields it lacks: the ERA5 store keeps the others. The downscaled store is computed again with all the targets, as its settings changed; adding the sky view factor computes the points again (they get its value). Each variable has the same values as in a project that downscales all of them.
+
 ### The outputs in Python
 
 | Attribute | Output | File |
@@ -101,7 +115,7 @@ Running the same script again reuses what is already computed. Each output recor
 | `dem.file` content | all steps |
 | `sampling` (method, `n_clusters`, features, mask, groups, points csv) | clusters, horizons, downscaling |
 | `dem.horizon_increments` | horizons, downscaling |
-| `climate`, `toposcale`, `outputs.variables`, a climate store with other variables or grid, an earlier `project.start` | downscaling |
+| `climate`, `toposcale`, `outputs.variables`, a climate store with other variables or grid, an earlier `project.start` | downscaling (and the points when a new target variable needs the sky view factor) |
 | a later `project.end` | the new time steps of the downscaling |
 | climate data written again by `get_era5()` (ERA5T days of a `realtime` project) | the time steps they cover |
 | a later `project.start` or an earlier `project.end`, `project.cpu_cores`, `toposcale.point_block` / `time_block`, `physics_checks` | nothing |

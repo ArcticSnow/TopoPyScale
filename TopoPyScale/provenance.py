@@ -59,11 +59,12 @@ def directory_signature(path):
     return h.hexdigest()[:16]
 
 
-def climate_layout(store):
+def climate_layout(store, variables=None):
     """
-    Signature of what a zarr climate store holds, apart from its time steps: its variables and their attributes,
-    its levels and grid. A store with other variables or another grid gets another signature; its time steps are
-    compared one by one by their write stamps (era5_store.written_stamps).
+    Signature of what a zarr climate store holds, apart from its time steps: its variables (those given, short
+    names, default all) and their attributes, its levels and grid. A store with other variables or another grid
+    gets another signature; its time steps are compared one by one by their write stamps
+    (era5_store.written_stamps). Variables added to the store that a project does not read leave its signature.
     """
     import xarray as xr
     store = Path(store)
@@ -71,7 +72,13 @@ def climate_layout(store):
         return None
     h = hashlib.sha256()
     with xr.open_zarr(str(store), consolidated=None) as ds:
-        for v in sorted(v for v in ds.data_vars if not str(v).startswith('filled_') and v != 'written'):
+        names = [v for v in ds.data_vars if not str(v).startswith(('filled_', 'written'))]
+        if variables is not None:
+            names = [v for v in names if v in set(variables)] + [f'absent:{v}' for v in variables if v not in ds]
+        for v in sorted(names):
+            if v.startswith('absent:'):
+                h.update(v.encode())
+                continue
             h.update(f'{v}{sorted(ds[v].dims)}{json.dumps(jsonable(dict(ds[v].attrs)))}'.encode())
         for c in ('level', 'latitude', 'longitude'):
             if c in ds.coords:

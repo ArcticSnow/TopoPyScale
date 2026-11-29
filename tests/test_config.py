@@ -140,6 +140,7 @@ def test_output_variables(tmp_path, monkeypatch, variables, expected):
     monkeypatch.setattr(tc.tz, 'ClimateDownscaler', FakeDownscaler)
     monkeypatch.setattr(mp, '_climate_store', lambda: None)
     mp._downscale_zarr(mp.config.outputs.downscaled)
-    # a missing key reads as {} with DefaultMunch: it must mean all variables, not none
-    assert captured['varout'] == expected
+    # a missing key means all variables, not none
+    from TopoPyScale import variables as tv
+    assert captured['varout'] == (tv.OUTPUTS if expected is None else expected)
     assert captured['point_block'] == 100

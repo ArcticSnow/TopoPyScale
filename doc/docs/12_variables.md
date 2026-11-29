@@ -309,3 +309,32 @@ The weight $\tfrac{1}{2}(1 + \cos S)(1 - V_d)$ is the one of TopoSCALE. The refl
 | `LW` | `toposcale.LW_terrain_contribution` | `false`, `true` |
 | `LW` | `toposcale.LW_terrain_temperature` | `air`, `fixed`, a temperature in K |
 | all fluxes | `climate.<source>.accumulation_window` | from the store, or a duration |
+
+## What each variable takes
+
+A project downscales the variables of `outputs.variables` (`all` by default), and those its exports read (`outputs.exports`: FSM, for instance, reads `t`, `q`, `p`, `ws`, `tp`, `SW` and `LW`). TopoPyScale follows the table below from these target variables (`TopoPyScale/variables.py`): it fetches only the ERA5 fields they take, computes the sky view factor and the horizons only if they need them, and downscales only them. A variable is computed by the same equations whatever the others: downscaled alone, it is the same, value for value, as downscaled with all the others.
+
+| Variable | Computed from | ERA5 pressure levels | ERA5 surface | DEM, at the points |
+|---|---|---|---|---|
+| `t`, `p` | | `z`, `t` | | elevation |
+| `q` | | `z`, `q` | | elevation |
+| `u`, `v` | | `z`, `u`, `v` (both with a wind option) | `u10`, `v10` with `surface_blend` | slope, aspect with `liston_elder` |
+| `ws`, `wd` | `u`, `v` | | | |
+| `w`, `vp` | `q` (and `p` for `vp`) | | | |
+| `tp`, `precip_lapse_rate` | | | `tp`, `z_surf` | elevation |
+| `LW`, `cse` | `t`, `q`, `p` | | `strd`, `t2m`, `d2m`, `sp` | svf, slope |
+| `SW`, `SW_direct`, `SW_diffuse`, `cos_illumination`, `SW_terrain` | `p` | | `ssrd`, `sp` (and `fdir` with `direct_diffuse: era5`) | slope, aspect, svf, **horizons**, solar geometry |
+
+With the surface effect (`surface_effect.method` redcapp or dreamit), `t` and `q` are corrected together, from `z`, `t`, `q` on the pressure levels and `z_surf`, `t2m`, `d2m`, `sp`: each takes the other. Its diagnostics (`t_pl`, `dT_surf`, `dTd_surf`, with `surface_effect.diagnostics`) are stored with `t`, `q` or `LW`. `SW_terrain` is stored with the shortwave when `SW_terrain_albedo` is above 0. The clustering features add their DEM parameters (the default ones include the sky view factor).
+
+`topopyscale check` lists what the target variables of a project take:
+
+```text
+  what the target variables take:
+    downscaled: t
+    ERA5 pressure levels: z, t
+    ERA5 surface: none
+    DEM parameters: aspect, elevation, slope
+    horizons and solar geometry: not needed
+```
+

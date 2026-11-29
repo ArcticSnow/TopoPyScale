@@ -13,6 +13,7 @@ import numpy as np
 import pandas as pd
 import pytest
 import xarray as xr
+import zarr
 
 from TopoPyScale import era5_store as es
 from TopoPyScale import fetch_era5 as fe
@@ -120,9 +121,11 @@ def check_store(store, start, end):
     np.testing.assert_allclose(lat, [46.5, 46.25])
     np.testing.assert_allclose(lon, [7.25, 7.5])
     assert list(ds.level.values) == [700, 850, 1000]
-    assert set(ds.data_vars) == {'z', 't', 'u', 'v', 'q', 't2m', 'd2m', 'sp', 'tp', 'ssrd', 'strd', 'z_surf',
-                                 'filled_plev', 'filled_surf', 'written'}
-    assert (ds.written.values > 0).all()          # every time step stamped when written
+    fields = {'z', 't', 'u', 'v', 'q', 't2m', 'd2m', 'sp', 'tp', 'ssrd', 'strd'}
+    assert set(ds.data_vars) == fields | {'z_surf', 'filled_plev', 'filled_surf'} | \
+        {f'filled_{v}' for v in fields} | {f'written_{v}' for v in fields}
+    for v in fields:                              # every time step of every variable written and stamped
+        assert (ds[f'filled_{v}'].values == 1).all() and (ds[f'written_{v}'].values > 0).all()
     sel = ds.sel(time=times)
     assert sel.filled_plev.values.all() and sel.filled_surf.values.all()
     for v in ['z', 't', 'u', 'v', 'q']:
@@ -297,7 +300,7 @@ def test_topoclass_refuses_a_store_with_gaps(cds, tmp_path):
     obj.config = config_schema.complete({'project': {'climate': 'era5', 'start': pd.Timestamp('2020-01-30'),
                                                      'end': pd.Timestamp('2020-02-02')},
                                          'climate': {'path': tmp_path, 'era5': {}}})
-    with pytest.raises(ValueError, match=r'lacks 48 surf time steps \(from 2020-01-30.*get_era5'):
+    with pytest.raises(ValueError, match=r'lacks 48 time steps of sp \(from 2020-01-30.*get_era5'):
         obj._climate_store()
     cds()
     fetch(tmp_path)
@@ -410,3 +413,49 @@ def test_fetcher_adds_fdir_for_the_era5_split(cds, tmp_path, monkeypatch):
     with contextlib.redirect_stdout(io.StringIO()):
         fe.FetchERA5(config).go_fetch('all')
     assert seen['surf_variables'] == es.SURF_VARIABLES + [es.FDIR]
+
+
+def test_a_store_of_some_variables_fetches_only_those_added(cds, tmp_path):
+    """t alone first (z, t on pressure levels, no surface field), then SW: only sp and ssrd are fetched."""
+    fake = cds()
+    store = fetch(tmp_path, plev_variables=['geopotential', 'temperature'], surf_variables=[], streams=('plev',))
+    assert {c[2] for c in fake.calls} == {('geopotential', 'temperature')}
+    ds = xr.open_zarr(store)
+    assert {'z', 't'} <= set(ds.data_vars) and 'q' not in ds and 'sp' not in ds
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't']) == []
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't', 'q'])[0] == 'q (not in the store)'
+    fake.calls.clear()
+    fetch(tmp_path, plev_variables=['geopotential', 'temperature'],
+          surf_variables=['surface_pressure', 'surface_solar_radiation_downwards'])
+    assert {c[2] for c in fake.calls if c[0] != 'zsurf'} == {('surface_pressure',
+                                                               'surface_solar_radiation_downwards')}
+    # then q, alone on the pressure levels: z and t are kept
+    fake.calls.clear()
+    fetch(tmp_path, plev_variables=['geopotential', 'temperature', 'specific_humidity'],
+          surf_variables=['surface_pressure', 'surface_solar_radiation_downwards'])
+    assert {c[2] for c in fake.calls} == {('specific_humidity',)}
+    ds = xr.open_zarr(store)
+    times = es.time_axis('2020-01-30', '2020-02-02', '1h')
+    lat, lon = ds.latitude.values, ds.longitude.values
+    np.testing.assert_allclose(ds.q.sel(time=times).values, value('q', times, ds.level.values, lat, lon), rtol=1e-6)
+    assert es.store_gaps(store, '2020-01-30', '2020-02-02', ['z', 't', 'q', 'sp', 'ssrd', 'z_surf']) == []
+    # the stamps of z and t did not change when q was added
+    assert (es.written_stamps(store, times, ['t']) < es.written_stamps(store, times, ['q'])).all()
+
+
+def test_stores_tracking_whole_streams_get_flags_per_variable(cds, tmp_path):
+    cds()
+    store = fetch(tmp_path)
+    g = zarr.open_group(str(store), mode='r+', use_consolidated=False)
+    # as written before the flags per variable: only the flags of the streams
+    for name in [n for n, _ in g.arrays() if n.startswith(('filled_', 'written_')) and
+                 n not in ('filled_plev', 'filled_surf')]:
+        del g[name]
+    g['filled_surf'][:5] = 0
+    zarr.consolidate_metadata(str(store))
+    fake = cds()
+    fetch(tmp_path)
+    ds = xr.open_zarr(store)
+    assert (ds.filled_t.values == 1).all() and (ds.filled_ssrd.values == 1).all()
+    # the surface month with the steps not flagged is fetched again, nothing else
+    assert [c[0] for c in fake.calls] == ['surf_2020-01']

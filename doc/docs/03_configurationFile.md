@@ -144,7 +144,7 @@ toposcale:
 #.....................................................................................................
 outputs:
   directory: outputs                    # (optional) relative to the project directory, or absolute. Default outputs
-  variables: all                        # (optional) list of variables to downscale and store, e.g. ['t', 'tp', 'SW']. Default all
+  variables: all                        # (optional) target variables, e.g. [t, tp, SW]: only what they take is fetched and computed (see Variables and options). Default all
   exports: []                           # (optional) exports written by mp.run() after the downscaling, e.g. [netcdf, fsm] or [{cryogrid: {precip_partition: continuous}}]. Default none
   file:
     clean_outputs: False                # (optional) remove the entire outputs/ directory when Topoclass is created
@@ -256,7 +256,7 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | Field         | Example Value      | Required | Possible Values     | Description |
 |---------------|--------------------|----------|---------------------|-------------|
 | directory     | C:/ERA5/Downscaled | no       | string              | folder of the outputs, relative to the project directory or absolute. Default `outputs` |
-| variables     | all                | no       | all, or a list      | variables to downscale and store in `down.zarr`, and default selection of `to_netcdf()`. Anything but a non-empty list means all: t, u, v, q, p, tp, precip_lapse_rate, wd, ws, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination. The physics checks and the exporters need most of them |
+| variables     | all                | no       | all, or a list      | target variables of the project: t, u, v, q, p, tp, precip_lapse_rate, wd, ws, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination (and SW_terrain, t_pl, dT_surf, dTd_surf with their options). Those the exports read are added. Only the ERA5 fields they take are fetched, the sky view factor and the horizons are computed only if they need them, and only they are downscaled and stored in `down.zarr` (see [What each variable takes](12_variables.md#what-each-variable-takes)). An unknown name is a config error |
 | exports       | [netcdf, fsm]      | no       | list of names or {name: options} | exports written by `mp.run()` (or `mp.export()`) after the downscaling: netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa. The options are the arguments of the matching `to_*()` method, e.g. `{cryogrid: {precip_partition: continuous}}`. An export is rewritten only if the downscaled store or its options changed, or its files are missing. Default none |
 | **file**      |                    |          |                     | |
 | clean_outputs | True               | no       | True, False         | remove the whole `outputs/` folder when `Topoclass` is created. Not needed to recompute after a change: with `False`, outputs that are up to date are reused and the others recomputed (see [Rerunning a project](02_quickstart.md#rerunning-a-project)). Default False |

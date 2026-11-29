@@ -322,6 +322,21 @@ def _check(cfg):
     if isinstance(store, str) and not store.endswith('.zarr'):
         problems.append(f'outputs.file.zarr_store: {store!r} must end with .zarr')
     problems += _check_exports(_get(cfg, 'outputs.exports'))
+    problems += _check_variables(_get(cfg, 'outputs.variables'))
+    return problems
+
+
+def _check_variables(value):
+    from TopoPyScale import variables as tv
+    if not isinstance(value, (str, list, tuple)) and value is not None:
+        return []
+    problems = []
+    for name in tv.unknown(value):
+        same_case = [k for k in tv.KNOWN if k.lower() == str(name).lower()]
+        close = same_case or difflib.get_close_matches(str(name), tv.KNOWN, n=1)
+        hint = f' (did you mean {close[0]}?)' if close else ''
+        problems.append(f'outputs.variables: {name!r} is not a downscaled variable{hint}. Variables: '
+                        f'{", ".join(tv.KNOWN)}, or all')
     return problems
 
 
