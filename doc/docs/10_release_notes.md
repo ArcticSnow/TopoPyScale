@@ -1,6 +1,6 @@
 # Release notes
 
-## 1.2.0 (in development)
+## 1.2.0
 
 TopoPyScale 1.2 makes a project quicker to set up and to run, without removing any option.
 
