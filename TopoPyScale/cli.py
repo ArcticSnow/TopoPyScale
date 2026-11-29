@@ -222,13 +222,18 @@ def _directory_override(config):
     return {'project.directory': str(Path(config).resolve().parent)}
 
 
-def _project(args, quiet=False):
+def _project(args, inspect=False):
+    """
+    The Topoclass of a config. inspect (check, status): no log file, no messages, and nothing deleted, even with
+    outputs.file.clean_outputs or clean_FSM set.
+    """
     from TopoPyScale.topoclass import Topoclass
     if not Path(args.config).is_file():
         raise FileNotFoundError(f'{args.config} not found (topopyscale init creates one)')
     overrides = {**_directory_override(args.config), **overrides_from(args)}
-    if quiet:
-        overrides = {'project.log_file': False, 'project.verbose': False, **overrides}
+    if inspect:
+        overrides = {'project.log_file': False, 'project.verbose': False, **overrides,
+                     'outputs.file.clean_outputs': False, 'outputs.file.clean_FSM': False}
     return Topoclass(args.config, overrides=overrides)
 
 
@@ -249,12 +254,12 @@ def _check(args):
               if cfg.project.extent else f'  DEM {dem_path} not found, and no project.extent to download one')
         return 0 if cfg.project.extent else 1
     print()
-    print(_project(args, quiet=True).status().to_string())
+    print(_project(args, inspect=True).status().to_string())
     return 0
 
 
 def _status(args):
-    print(_project(args, quiet=True).status().to_string())
+    print(_project(args, inspect=True).status().to_string())
     return 0
 
 

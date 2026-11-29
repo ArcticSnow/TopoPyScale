@@ -135,6 +135,12 @@ def test_init_check_run_status(case, tmp_path):
     assert code == 0 and text.count('up to date') == 4, text
     code, text = command('status', config, '--set', 'sampling.toposub.n_clusters=4', *extra)
     assert 'toposub.n_clusters: 3 -> 4' in text and 'follows sampling' in text
+    # check and status only look: a config that cleans the outputs when the project is created leaves them
+    clean = ['--set', 'outputs.file.clean_outputs=true', '--set', 'outputs.file.clean_FSM=true']
+    for name in ('check', 'status'):
+        code, text = command(name, config, *extra, *clean)
+        assert code == 0 and text.count('up to date') == 4, (name, text)
+    assert (root / 'outputs' / 'downscaled' / 'down.zarr').exists()
 
 
 def test_check_reports_config_errors(tmp_path):
