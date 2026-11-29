@@ -53,7 +53,9 @@ def _on_map(da, ds_param):
     """Values of the points (point_name) on the grid of ds_param: each cell gets the value of its point."""
     # the coordinates of the points (x, y, elevation... of the zarr store) would clash with those of the grid
     da = da.drop_vars([c for c in da.coords if c not in da.dims])
-    return da.sel(point_name=ds_param.point_name)
+    # read lazy data (the zarr store, ds_param.nc) once: selected cell by cell, it is read again for each block
+    # (40 s instead of 1 s for 100 clusters of a 30 m DEM)
+    return da.compute().sel(point_name=ds_param.point_name.compute())
 
 
 def map_variable(ds_down,

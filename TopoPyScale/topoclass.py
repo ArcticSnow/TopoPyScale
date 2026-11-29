@@ -177,7 +177,6 @@ class Topoclass(object):
 
         if self.config.project.climate.lower() == 'era5':
             self.era5_obj = fe.FetchERA5(config=self.config)
-            logger.info("era5 download no longer automatically done in class decalaration - please declare <mp.get_era5()> in run.py file.")
 
         if self.config.project.climate.lower() == 'ifs_forecast' and first:
             self._prepare_dem()

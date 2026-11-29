@@ -27,6 +27,17 @@ def test_map_of_points_carrying_their_coordinates():
     plt.close('all')
 
 
+def test_map_of_lazy_points_and_grid():
+    """Points from the zarr store and ds_param from its netcdf file are lazy (dask): the map is read once, in memory."""
+    labels = np.array([['00', '01', '01', '02']] * 5)
+    ds_param = xr.Dataset({'point_name': (('y', 'x'), labels)},
+                          coords={'y': np.arange(5.)[::-1] * 100, 'x': np.arange(4.) * 100}).chunk({'y': 2})
+    da = xr.DataArray([1., 2., 3.], dims='point_name', coords={'point_name': ['00', '01', '02']}).chunk(1)
+    grid = tpl._on_map(da, ds_param)
+    assert isinstance(grid.data, np.ndarray)
+    np.testing.assert_array_equal(grid.values, np.array([[1., 2., 2., 3.]] * 5))
+
+
 def test_cluster_maps_with_point_names_as_labels(tmp_path):
     """ds_param stores the cluster labels as point names ('00', '01'... and '-9999' outside the mask)."""
     import pandas as pd
