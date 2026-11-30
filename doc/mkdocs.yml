@@ -16,6 +16,7 @@ nav:
     - Science:
         - How it works: 11_how_it_works.md
         - Variables and options: 12_variables.md
+        - Known limitations: 14_limitations.md
     - Physics Checks: 09_physics_checks.md
     - Release Notes: 10_release_notes.md
     - Development: 08_development.md
