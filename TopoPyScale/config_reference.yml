@@ -41,10 +41,11 @@ climate:
 
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
     plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
-    download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
+    download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX and Google processes
     realtime: False                   # (optional) CDS only. Set project.end to the last full day available: each run downscales the new days
-    data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
+    data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default), gdex (NCAR GDEX) or google (Google's public archive, no account), see Dataset Sources
     gdex_root:                        # (optional) gdex only: path or URL of GDEX d633000. Default /gdex/data/d633000 on NCAR systems, else OSDF over HTTPS
+    google_root:                      # (optional) google only: folder, URL or gs:// path of the raw files of ARCO-ERA5. Default the public bucket, over HTTPS
     cds_download_format: unarchived   # (optional) unarchived or zip, both are read
     output_format: netcdf             # (optional) file format of get_era5_snowmapper() only
     zarr_store: ERA5.zarr             # (optional) name of the ERA5 zarr store in the climate folder. Default ERA5.zarr

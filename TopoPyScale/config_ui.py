@@ -54,6 +54,7 @@ WHEN = {
     'toposcale.precip_phase.t_rain': ('toposcale.precip_phase.method', ('wet_bulb', 'air_temperature')),
     'toposcale.precip_phase.t_air_max': ('toposcale.precip_phase.method', ('wet_bulb',)),
     f'{cs.CLIMATE}.gdex_root': (f'{cs.CLIMATE}.data_repository', ('gdex',)),
+    f'{cs.CLIMATE}.google_root': (f'{cs.CLIMATE}.data_repository', ('google',)),
     f'{cs.CLIMATE}.cds_download_format': (f'{cs.CLIMATE}.data_repository', ('cds',)),
 }
 _SEPARATOR = re.compile(r'^\s*#\s*[.\-=_]{5,}\s*$')

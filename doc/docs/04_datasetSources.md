@@ -35,9 +35,39 @@ Which one is faster depends on where TopoPyScale runs. GDEX stores pressure leve
 
 Limits: the ERA5 reanalysis only (no ensemble), no `realtime` (GDEX is updated months after ERA5T), and domains across the 180° meridian are not supported. Surface analyses come from the GDEX zarr stores; pressure levels, accumulated fluxes and the surface geopotential from its netCDF4 files.
 
-#### From Google Cloud Storage repository
+#### From Google's public archive (no account)
 
-Google Cloud Storage maintains a publicly accessible repository of the ERA5 data. TopoPyScale includes a routine to download data from there given authentification to Google Cloud has been done has explained by Google: https://cloud.google.com/sdk/docs/install
+Google keeps a public copy of ERA5, [ARCO-ERA5](https://github.com/google-research/arco-era5), readable by anyone without an account, key, licence or queue. TopoPyScale reads it and writes the same zarr store as with the CDS, so the rest of the workflow is unchanged.
+
+```yaml
+climate:
+  era5:
+    data_repository: google
+    download_threads: 8      # days fetched in parallel, one process each (default 4)
+```
+
+Setup: nothing but `aiohttp` (`pip install aiohttp`, already there with `xarray[complete]` in most installations). No Google Cloud account or `gcloud` command is needed.
+
+How it reads. The archive keeps the files ERA5 was copied from: one global file per day, variable and pressure level, `raw/date-variable-pressure_level/YYYY/MM/DD/<variable>/<level>.nc` and `raw/date-variable-single_level/YYYY/MM/DD/<variable>/surface.nc`. TopoPyScale does not download them whole. Files of older dates are netCDF-3: TopoPyScale reads their header, then only the latitude rows of the domain, with HTTP range requests. The most recent dates are netCDF-4 files, read with `h5netcdf`, which transfers the chunks that hold the domain. The zarr stores of the archive are not used: they hold one chunk per hour over the whole globe, so a small domain would read them whole.
+
+Volume. Measured on files of the archive's size and layout (global, hourly, 16-bit packed, 49.8 MB each), served locally:
+
+| Domain (with the 0.4° margin) | 1h time step | 3h time step | whole file |
+|-------------------------------|--------------|--------------|------------|
+| 6 × 8 nodes (Finse)           | 0.44 MB      | 0.16 MB      | 49.8 MB    |
+| 11 × 11 nodes (2° × 2°)       | 0.79 MB      | 0.28 MB      | 49.8 MB    |
+| 23 × 23 nodes (5° × 5°)       | 1.61 MB      | 0.56 MB      | 49.8 MB    |
+
+Each file is a day of one variable at one level. With 7 pressure levels, a day is 41 files: about 18 MB for Finse at 1h, against 2 GB for the whole files. Whole latitude rows are read (1440 longitudes), so a domain long in longitude costs no more than a square one of the same height. Accumulated fields (precipitation, radiation) are read at every hour, whatever the time step, to be summed.
+
+Limits:
+
+- the ERA5 reanalysis only (no ensemble), and no `realtime`: ERA5T reaches the archive about a week after the date, later than the last day of a realtime period;
+- no `total_sky_direct_solar_radiation_at_surface`, so `toposcale.direct_diffuse: era5` needs `cds` or `gdex`;
+- domains across the 180° meridian are not supported;
+- a file missing from the archive (a day not there yet, a variable it lacks) stops that day only, with an error naming the file; the other days are written, and a rerun fetches only what is missing.
+
+`google_root` reads the same layout elsewhere: a folder (a mirror, or the bucket mounted with `gcsfuse` on a Google Cloud machine), another URL, or a `gs://` path, which is read over HTTPS without credentials.
 
 
 ## Digital Elevation models

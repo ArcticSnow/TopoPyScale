@@ -56,9 +56,9 @@ key: {uid}:{api-key}
 ```
 Once the installation finished, and you are ready to launch your first TopoPyScale job, that will fetch data from CDS. Though, you will have first to accept the terms and conditions of CDS for the two datasets TopoPyScale will download data from : ERA5 Pressure levl hourly, and ERA5 Single level hourly.
 
-## Setting up Google Cloud authentification
+## ERA5 without an account
 
-In order to use the routine to download ERA5 data from the [Google Cloud Storage](https://console.cloud.google.com/marketplace/product/bigquery-public-data/arco-era5?invt=AbudXg&project=era5access), you will need to setup your system with the `google-cloud-cli`. Follow Google's instructions: https://cloud.google.com/sdk/docs/install
+ERA5 can also be read from NCAR GDEX (`data_repository: gdex`) or Google's public archive (`data_repository: google`), with no account, key or licence: only `aiohttp` is needed (`pip install aiohttp`). See [Dataset Sources](04_datasetSources.md#from-googles-public-archive-no-account).
 
 
 ## Development version Installation

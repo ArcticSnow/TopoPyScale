@@ -150,6 +150,25 @@ def grid_of(area, res=GRID):
     return lat, lon
 
 
+def subset_box(da, latN, latS, lonW, lonE):
+    """
+    Subset a field with longitudes 0..360 (GDEX, Google) to the box. Longitudes returned in -180..180, ascending, as
+    the CDS does. Latitudes descending or ascending.
+    """
+    lat = da.latitude.values
+    da = da.sel(latitude=slice(latN, latS) if lat[0] > lat[-1] else slice(latS, latN))
+    w, e = lonW % 360, lonE % 360
+    if w <= e:
+        da = da.sel(longitude=slice(w, e))
+    else:  # across the Greenwich meridian
+        da = xr.concat([da.sel(longitude=slice(w, None)), da.sel(longitude=slice(None, e))], dim='longitude')
+    lon = da.longitude.values
+    lon = np.where(lon > 180, lon - 360, lon)
+    if np.any(np.diff(lon) <= 0):
+        raise ValueError('Domains across the 180 deg meridian are not supported')
+    return da.assign_coords(longitude=lon)
+
+
 def _days(start, end):
     return pd.date_range(pd.Timestamp(start).normalize(), pd.Timestamp(end).normalize(), freq='D')
 

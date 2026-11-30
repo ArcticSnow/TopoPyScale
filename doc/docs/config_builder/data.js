@@ -45,6 +45,7 @@ window.TPS_CONFIG = {
   "climate.<source>.realtime",
   "climate.<source>.data_repository",
   "climate.<source>.gdex_root",
+  "climate.<source>.google_root",
   "climate.<source>.cds_download_format",
   "climate.<source>.output_format",
   "climate.<source>.zarr_store",
@@ -469,7 +470,7 @@ window.TPS_CONFIG = {
    "maximum": null,
    "required": false,
    "when": null,
-   "help": "parallel CDS requests (one month each, at most 10), or GDEX processes"
+   "help": "parallel CDS requests (one month each, at most 10), or GDEX and Google processes"
   },
   {
    "key": "climate.<source>.realtime",
@@ -496,13 +497,14 @@ window.TPS_CONFIG = {
    ],
    "choices": [
     "cds",
-    "gdex"
+    "gdex",
+    "google"
    ],
    "minimum": null,
    "maximum": null,
    "required": false,
    "when": null,
-   "help": "(optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)"
+   "help": "(optional) cds (Copernicus Climate Data Store, default), gdex (NCAR GDEX) or google (Google's public archive, no account), see Dataset Sources"
   },
   {
    "key": "climate.<source>.gdex_root",
@@ -524,6 +526,27 @@ window.TPS_CONFIG = {
     ]
    ],
    "help": "(optional) gdex only: path or URL of GDEX d633000. Default /gdex/data/d633000 on NCAR systems, else OSDF over HTTPS"
+  },
+  {
+   "key": "climate.<source>.google_root",
+   "group": "Climate data (ERA5)",
+   "essential": false,
+   "default": null,
+   "types": [
+    "str",
+    "path"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "climate.<source>.data_repository",
+    [
+     "google"
+    ]
+   ],
+   "help": "(optional) google only: folder, URL or gs:// path of the raw files of ARCO-ERA5. Default the public bucket, over HTTPS"
   },
   {
    "key": "climate.<source>.cds_download_format",

@@ -3,7 +3,7 @@
 <a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L0"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 # <kbd>module</kbd> `TopoPyScale.fetch_era5`
-Retrieve ERA5 from the CDS (cdsapi) or NCAR GDEX into the zarr store read by the downscaling (see era5_store.py). 
+Retrieve ERA5 from the CDS (cdsapi), NCAR GDEX or Google's public archive (era5_google.py) into the zarr store read by the downscaling (see era5_store.py). 
 
 
 - J. Fiddes, Origin implementation 
@@ -21,12 +21,13 @@ Retrieve ERA5 from the CDS (cdsapi) or NCAR GDEX into the zarr store read by the
 - **GDEX_FDIR**
 - **GDEX_WIND10**
 - **GDEX_INVARIANT_Z**
+- **SOURCES**
 - **CDS_DATASETS**
 - **CDS_MAX_PARALLEL**
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L201"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L207"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `climate_netcdf_dir`
 
@@ -39,7 +40,7 @@ Folder of the PLEV/SURF netcdf files to convert to zarr: climate_path/yearly (wh
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L211"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L217"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `append_nc_to_zarr_region`
 
@@ -54,7 +55,7 @@ append_nc_to_zarr_region(ncfile, zarrstore, surf=False)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L223"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L229"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `netcdf_to_zarr`
 
@@ -91,7 +92,7 @@ Each pair is opened with xr.open_dataset, merged (the surface geopotential is re
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L294"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L300"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `to_zarr`
 
@@ -120,7 +121,7 @@ Function to convert a dataset to a zarr store.
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L315"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L321"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `fetch_era5_google_from_zarr`
 
@@ -140,10 +141,12 @@ fetch_era5_google_from_zarr(
 
 Function to download data from Zarr repository on Google Cloud Storage (https://github.com/google-research/arco-era5/tree/main) 
 
+Deprecated, unfinished: use climate.era5.data_repository: google (fetch_era5_to_zarr with source='google'), which reads the rows of the domain from the daily files of the same archive, without an account. 
+
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L368"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L378"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `gdex_root`
 
@@ -156,7 +159,7 @@ Root of GDEX dataset d633000: root if given, else the local mount on NCAR system
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L368"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L378"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `gdex_root`
 
@@ -231,13 +234,14 @@ fetch_era5_to_zarr(
     verify=True,
     retries=3,
     retry_wait=60.0,
-    time_chunk=720
+    time_chunk=720,
+    google_root=None
 )
 ```
 
 Fetch ERA5 for a period and a box into the zarr store eraDir/zarr_store, read by the downscaling. 
 
-From the CDS, one request per stream and month (as ECMWF advises), at most 10 at a time (the CDS per-user limit). From NCAR GDEX, one day per stream and task, read in spawned processes. Workers only download; the main thread reads each file as it arrives, checks it and writes it to the store (see era5_store.py). The surface geopotential is fetched once. Time steps already in the store are skipped, so an interrupted or failed run is completed by running again, and a longer period only fetches what is new. Data of the earlier layout (yearly/PLEV_*.nc, daily/dPLEV_*.nc...) are read instead of downloaded again. 
+From the CDS, one request per stream and month (as ECMWF advises), at most 10 at a time (the CDS per-user limit). From NCAR GDEX or Google's public archive (no account, see era5_google.py), one day per stream and task, read in spawned processes. Workers only download; the main thread reads each file as it arrives, checks it and writes it to the store (see era5_store.py). The surface geopotential is fetched once. Time steps already in the store are skipped, so an interrupted or failed run is completed by running again, and a longer period only fetches what is new. Data of the earlier layout (yearly/PLEV_*.nc, daily/dPLEV_*.nc...) are read instead of downloaded again. 
 
 
 
@@ -249,12 +253,13 @@ From the CDS, one request per stream and month (as ECMWF advises), at most 10 at
  - <b>`step`</b> (str):  '1h', '3h' or '6h'. At 3h and 6h the accumulated surface fields are fetched hourly and stored as  their sums over the time step ending at the stamp 
  - <b>`plevels`</b> (list):  pressure levels [hPa] 
  - <b>`streams`</b> (list):  'plev' and/or 'surf' 
- - <b>`source`</b> (str):  'cds' or 'gdex' 
+ - <b>`source`</b> (str):  'cds', 'gdex' or 'google' 
  - <b>`product`</b> (str):  CDS product type, 'reanalysis' 
  - <b>`zarr_store`</b> (str):  store name in eraDir 
- - <b>`n_workers`</b> (int):  parallel downloads. Default 8 for the CDS (at most 10), 4 processes for GDEX 
+ - <b>`n_workers`</b> (int):  parallel downloads. Default 8 for the CDS (at most 10), 4 processes for GDEX and Google 
  - <b>`plev_variables, surf_variables (list)`</b>:  CDS variable names. Default: what the downscaling reads 
  - <b>`gdex_root`</b> (str):  GDEX root (path or URL). Default: /gdex/data/d633000 if it exists, else OSDF over HTTPS 
+ - <b>`google_root`</b> (str):  root of the raw files of the Google archive (path, URL or gs://). Default: the public  bucket, over HTTPS 
  - <b>`download_format`</b> (str):  CDS download format, 'unarchived' or 'zip' (both are read) 
  - <b>`verify`</b> (bool):  verify the SSL certificate of the CDS 
  - <b>`retries`</b> (int):  new attempts of a failed download, after retry_wait, 2 retry_wait, 4 retry_wait... seconds 
@@ -272,7 +277,7 @@ Raises RuntimeError listing the downloads that failed, once all others are in th
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L786"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L798"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `return_last_fullday`
 
@@ -285,7 +290,7 @@ TODO: NEED docstring and explanation
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L820"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L832"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `unzip_file`
 
@@ -310,7 +315,7 @@ Repack as one netCDF file, in place, a CDS download that is a zip of netCDF file
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L846"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L858"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `remap_CDSbeta`
 
@@ -330,7 +335,7 @@ Rewrite netCDF files of the CDS with the names of the earlier CDS (time, level),
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L867"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L879"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `era5_request_surf_snowmapper`
 
@@ -367,7 +372,7 @@ CDS surface api call
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L917"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L929"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `era5_request_plev_snowmapper`
 
@@ -407,7 +412,7 @@ CDS plevel api call
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L58"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L60"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>class</kbd> `FetchERA5`
 Class to fetch data from ERA5 based on config of loaded by the main class Topoclass.config or config loaded directly from yml file. 
@@ -421,7 +426,7 @@ Class to fetch data from ERA5 based on config of loaded by the main class Topocl
  - <b>`varoi_plev`</b> (list):  list of pressure level variables to download. Default is None which will fetch only necessary for TPS 
  - <b>`verify_ssl`</b> (bool):  boolean flag to stop ssl certificate. DO NOT USE!!! unless needed.   
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L69"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L71"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `FetchERA5.__init__`
 
@@ -438,7 +443,7 @@ __init__(config, varoi_surf=None, varoi_plev=None, verify_ssl=True)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L147"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L153"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `FetchERA5.get_era5_snowmapper`
 
@@ -454,7 +459,7 @@ Funtion to call fetching of ERA5 data
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L102"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L104"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `FetchERA5.go_fetch`
 
@@ -462,7 +467,7 @@ Funtion to call fetching of ERA5 data
 go_fetch(surf_plev='all')
 ```
 
-Fetch ERA5 into the zarr store of the climate folder (climate.<source>.zarr_store, default ERA5.zarr), from the CDS or NCAR GDEX (climate.<source>.data_repository). See fetch_era5_to_zarr(). 
+Fetch ERA5 into the zarr store of the climate folder (climate.<source>.zarr_store, default ERA5.zarr), from the CDS, NCAR GDEX or Google's public archive (climate.<source>.data_repository). See fetch_era5_to_zarr(). 
 
 
 
@@ -478,7 +483,7 @@ Fetch ERA5 into the zarr store of the climate folder (climate.<source>.zarr_stor
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L94"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L96"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `FetchERA5.load_config`
 
@@ -492,7 +497,7 @@ load_config(config_file)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L185"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/fetch_era5.py#L191"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ### <kbd>method</kbd> `FetchERA5.to_zarr`
 
@@ -510,8 +515,3 @@ Convert the yearly PLEV/SURF netcdf files of the climate folder to the zarr stor
  - <b>`time_chunk`</b> (int):  number of time steps per chunk 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._

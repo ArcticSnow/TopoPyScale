@@ -325,7 +325,7 @@ def test_fetcher_config(cds, tmp_path, monkeypatch):
     assert kw['streams'] == ('plev', 'surf') and kw['latN'] == pytest.approx(46.6)
     assert 'grib ignored' in out.getvalue()
     config.climate.era5.data_repository = 'google_cloud_storage'
-    with pytest.raises(ValueError, match='use cds or gdex'):
+    with pytest.raises(ValueError, match='use cds, gdex, google'):
         with contextlib.redirect_stdout(io.StringIO()):
             fe.FetchERA5(config).go_fetch('all')
 

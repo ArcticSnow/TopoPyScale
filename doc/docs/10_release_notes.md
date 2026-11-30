@@ -5,6 +5,7 @@
 ### New
 
 - **Snowfall and rainfall in the downscaled store**: `toposcale.precip_phase.method: wet_bulb` splits `tp` into `snowfall` and `rainfall` on the wet-bulb temperature of each point (Wang et al. 2019), or on its air temperature (`air_temperature`), with a linear ramp between `t_snow` and `t_rain` and, for the wet bulb, all rain above an air temperature `t_air_max`. The defaults (−0.5, 2.5 and 4 °C) are those of TopoPyScale2. Off by default: stores of 1.2 stay up to date (see [Precipitation](12_variables.md#precipitation)).
+- **ERA5 from Google's public archive, without an account**: `climate.era5.data_repository: google` reads ARCO-ERA5 anonymously over HTTPS and writes the same store as the CDS. Only the latitude rows of the domain are transferred: 0.44 MB of each 49.8 MB daily file for the Finse domain at 1h, about 18 MB per day with 7 pressure levels (see [Dataset Sources](04_datasetSources.md#from-googles-public-archive-no-account)). `google_root` reads a mirror or a mounted bucket. `fetch_era5_google_from_zarr()`, unfinished, is deprecated.
 
 ### Fixes
 

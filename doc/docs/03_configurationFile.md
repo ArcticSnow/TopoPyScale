@@ -77,10 +77,11 @@ climate:
 
     # Choose pressure levels relevant to your project and available in ERA5 Pressure Levels
     plevels: [ 700,750,775,800,825,850,875,900,925,950,975,1000 ]   # (optional) Default: 1000 hPa up to the first level above the highest DEM cell + 500 m
-    download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX processes
+    download_threads: 8               # parallel CDS requests (one month each, at most 10), or GDEX and Google processes
     realtime: False                   # (optional) CDS only. Set project.end to the last full day available: each run downscales the new days
-    data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default) or gdex (NCAR GDEX, see Dataset Sources)
+    data_repository: cds              # (optional) cds (Copernicus Climate Data Store, default), gdex (NCAR GDEX) or google (Google's public archive, no account), see Dataset Sources
     gdex_root:                        # (optional) gdex only: path or URL of GDEX d633000. Default /gdex/data/d633000 on NCAR systems, else OSDF over HTTPS
+    google_root:                      # (optional) google only: folder, URL or gs:// path of the raw files of ARCO-ERA5. Default the public bucket, over HTTPS
     cds_download_format: unarchived   # (optional) unarchived or zip, both are read
     output_format: netcdf             # (optional) file format of get_era5_snowmapper() only
     zarr_store: ERA5.zarr             # (optional) name of the ERA5 zarr store in the climate folder. Default ERA5.zarr
@@ -204,9 +205,10 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | timestep          | 1h                 | no       | 1h, 3h, 6h      | Default 1h. Time step of the download and of the downscaling. Lower case (pandas no longer accepts `1H`; it is converted). With 3h or 6h, the accumulated fields (tp, ssrd, strd) are fetched hourly and stored as their sums over the time step ending at the stamp, so precipitation and radiation are totals and means over the step. An hourly store downscaled at 3h or 6h is summed the same way. A 3h or 6h store fetched by an earlier version holds only the hour ending at each stamp: it is used with a warning (precipitation scaled by the time step), and must be deleted to fetch the sums |
 | accumulation_window | 1h               | no       | 1h, 3h, 6h, 0h  | window over which radiation is accumulated, ending at the time stamp. The solar geometry is computed at its centre, see [Solar geometry](07_features.md#solar-geometry). Default: the hours the accumulated fields of the climate store cover per time step (store attribute `accumulation_hours`: the timestep for stores fetched by TopoPyScale, 1h for stores built from netCDF files) |
 | plevels           | [700,800,900,1000] | no       | array           | ERA5 pressure levels to use, in hPa. The lowest pressure level must lie above the highest elevation of the DEM. Default: the ERA5 levels from 1000 hPa up to the first one above the highest cell of the DEM plus 500 m (standard atmosphere) |
-| download_threads  | 8                  | no       | integer         | number of parallel CDS requests, one month of one stream each. At most 10, the number of requests of a user the CDS runs at a time (more only wait in its queue, and lower the priority of the user). With GDEX: number of processes reading days in parallel, default 4 |
-| data_repository   | cds                | no       | cds, gdex       | where ERA5 is fetched from: `cds` (Copernicus Climate Data Store, default) or `gdex` (NCAR GDEX, best on NCAR systems). Both give the same store. See [Dataset Sources](04_datasetSources.md#from-ncar-gdex) |
+| download_threads  | 8                  | no       | integer         | number of parallel CDS requests, one month of one stream each. At most 10, the number of requests of a user the CDS runs at a time (more only wait in its queue, and lower the priority of the user). With GDEX or Google: number of processes reading days in parallel, default 4 |
+| data_repository   | cds                | no       | cds, gdex, google | where ERA5 is fetched from: `cds` (Copernicus Climate Data Store, default), `gdex` (NCAR GDEX, best on NCAR systems) or `google` (Google's public archive ARCO-ERA5, no account). All give the same store. See [Dataset Sources](04_datasetSources.md) |
 | gdex_root         | /gdex/data/d633000 | no       | path or URL     | `gdex` only: root of GDEX dataset d633000. Default `/gdex/data/d633000` if it exists (NCAR systems), else `https://osdf-director.osg-htc.org/ncar/gdex/d633000` |
+| google_root       | public bucket      | no       | path, URL or gs:// | `google` only: root of the raw files of ARCO-ERA5. Default `https://storage.googleapis.com/gcp-public-data-arco-era5/raw`. A folder with the same layout (a mirror, or the bucket mounted with gcsfuse) is read directly |
 | cds_download_format | unarchived       | no       | unarchived, zip | download format delivered by the CDS. Default unarchived. Zip files (the CDS sends one for surface fields whatever this setting) are read as well |
 | realtime          | False              | no       | True, False     | `cds` only: set `project.end` to the last full day available, for daily updates with the latest month (ERA5T). Each run fetches the current month again, then downscales the new days and the days ERA5T revised (see [Downscaling over time](02_quickstart.md#downscaling-over-time)) |
 | output_format     | netcdf             | no       | netcdf, grib    | file format of `get_era5_snowmapper()` only |
@@ -361,7 +363,7 @@ Keys renamed or no longer read:
 | `outputs.file.landform` | not read: `outputs/landform.tif` |
 | `sampling.points.epsg` | not read: `x,y` must be in the DEM projection |
 | `sampling.points.ID_col` | `sampling.points.name_column` |
-| `data_repository: google_cloud_storage` | not supported: `cds` or `gdex` |
+| `data_repository: google_cloud_storage` | `google` (no account), see [Dataset Sources](04_datasetSources.md) |
 | `clean_up.delete_tmp_dirs` | `clean_up.rm_tmp_dirs` |
 | `climate.era5.rm_daily` | not read: there are no daily files (a message is printed) |
 | `climate.era5.cds_output_format` | not read: netcdf is downloaded (a message is printed for `grib`) |
@@ -371,7 +373,7 @@ Keys renamed or no longer read:
 
 ## Parallelization
 
-TopoPyScale uses parallelization for a number of steps: threads sending the download requests to the CDS (`download_threads`, at most 10), or processes fetching days from GDEX, and `project.parallelization.setting.multicore.CPU_cores` cores for the sky view factor, the horizons and the clustering. Solar geometry is vectorized over points. Downscaling processes blocks of points in parallel threads, `CPU_cores` of them, and the per-point exports write their files from `CPU_cores` processes (see [Outputs](05_outputs.md#writing-one-file-per-point-in-parallel)).
+TopoPyScale uses parallelization for a number of steps: threads sending the download requests to the CDS (`download_threads`, at most 10), or processes fetching days from GDEX or Google, and `project.parallelization.setting.multicore.CPU_cores` cores for the sky view factor, the horizons and the clustering. Solar geometry is vectorized over points. Downscaling processes blocks of points in parallel threads, `CPU_cores` of them, and the per-point exports write their files from `CPU_cores` processes (see [Outputs](05_outputs.md#writing-one-file-per-point-in-parallel)).
 
 Settings for parallelization should be adapted and considered according to your machine (laptop, server, HPC, ...).
 

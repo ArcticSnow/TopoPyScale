@@ -1,5 +1,6 @@
 """
-Retrieve ERA5 from the CDS (cdsapi) or NCAR GDEX into the zarr store read by the downscaling (see era5_store.py).
+Retrieve ERA5 from the CDS (cdsapi), NCAR GDEX or Google's public archive (era5_google.py) into the zarr store
+read by the downscaling (see era5_store.py).
 
 - J. Fiddes, Origin implementation
 - S. Filhol adapted in 2021
@@ -25,6 +26,7 @@ except ImportError:
 import cdsapi, os
 from datetime import datetime, timedelta, timezone
 from TopoPyScale import era5_store as es
+from TopoPyScale import era5_google as eg
 from TopoPyScale import variables as tv
 from TopoPyScale import wind as wd
 from pathlib import Path
@@ -102,7 +104,7 @@ class FetchERA5():
     def go_fetch(self, surf_plev='all'):
         """
         Fetch ERA5 into the zarr store of the climate folder (climate.<source>.zarr_store, default ERA5.zarr), from
-        the CDS or NCAR GDEX (climate.<source>.data_repository). See fetch_era5_to_zarr().
+        the CDS, NCAR GDEX or Google's public archive (climate.<source>.data_repository). See fetch_era5_to_zarr().
 
         Args:
             surf_plev (str): 'all', 'surf' or 'plev'
@@ -115,10 +117,13 @@ class FetchERA5():
             raise ValueError(f'surf_plev must be all, surf or plev, not {surf_plev}')
         clim = self.config.climate[self.config.project.climate]
         source = clim.data_repository or 'cds'
-        if source not in ('cds', 'gdex'):
-            raise ValueError(f"Data repository {source} not supported: use cds or gdex")
+        if source not in SOURCES:
+            raise ValueError(f"Data repository {source} not supported: use {', '.join(SOURCES)}")
         if source == 'gdex' and clim.realtime:
             raise ValueError('realtime needs ERA5T from the CDS: GDEX is updated months later')
+        if source == 'google' and clim.realtime:
+            raise ValueError('realtime needs ERA5T from the CDS: the Google archive adds it about a week after the date, '
+                             'after the last day of a realtime period')
         if clim.cds_output_format not in [None, {}, 'netcdf']:
             logger.info(f'     cds_output_format={clim.cds_output_format} ignored: netcdf is downloaded and written to '
                   f'the zarr store')
@@ -142,6 +147,7 @@ class FetchERA5():
                                   product=clim.product or 'reanalysis', zarr_store=clim.zarr_store or 'ERA5.zarr',
                                   n_workers=clim.download_threads or None, plev_variables=plev_variables,
                                   surf_variables=surf_variables, gdex_root=clim.gdex_root or None,
+                                  google_root=clim.google_root or None,
                                   download_format=clim.cds_download_format or 'unarchived', verify=self.verify_flag)
 
     def get_era5_snowmapper(self, surf_plev, lastday):
@@ -316,7 +322,11 @@ def fetch_era5_google_from_zarr(eraDir, startDate, endDate, lonW, latS, lonE, la
     '''
     Function to download data from Zarr repository on Google Cloud Storage (https://github.com/google-research/arco-era5/tree/main)
 
+    Deprecated, unfinished: use climate.era5.data_repository: google (fetch_era5_to_zarr with source='google'), which
+    reads the rows of the domain from the daily files of the same archive, without an account.
     '''
+    warnings.warn("fetch_era5_google_from_zarr is deprecated: use data_repository: google", DeprecationWarning,
+                  stacklevel=2)
     logger.info('!!!!!!!!!WORK IN PROGRESS!!!!!!!!!')
     ds = xr.open_zarr(
         bucket,
@@ -405,20 +415,8 @@ def _gdex_load(path, select):
         return select(_data_var(ds)).load()
 
 
-def _gdex_box(da, latN, latS, lonW, lonE):
-    """Subset to the box. GDEX longitudes are 0..360; returned in -180..180, ascending, as the CDS does."""
-    lat = da.latitude.values
-    da = da.sel(latitude=slice(latN, latS) if lat[0] > lat[-1] else slice(latS, latN))
-    w, e = lonW % 360, lonE % 360
-    if w <= e:
-        da = da.sel(longitude=slice(w, e))
-    else:  # across the Greenwich meridian
-        da = xr.concat([da.sel(longitude=slice(w, None)), da.sel(longitude=slice(None, e))], dim='longitude')
-    lon = da.longitude.values
-    lon = np.where(lon > 180, lon - 360, lon)
-    if np.any(np.diff(lon) <= 0):
-        raise ValueError('Domains across the 180 deg meridian are not supported')
-    return da.assign_coords(longitude=lon)
+# the box of a field on the 0..360 grid (GDEX, Google), in -180..180
+_gdex_box = es.subset_box
 
 
 def _accumu_init_step(times):
@@ -507,7 +505,9 @@ def _gdex_day(root, kind, day, step, box, plevels, z_surf, target, acc_hours=1, 
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# ERA5 to the zarr store, month by month from the CDS or day by day from GDEX (see era5_store.py)
+# ERA5 to the zarr store, month by month from the CDS or day by day from GDEX and Google (see era5_store.py)
+
+SOURCES = ('cds', 'gdex', 'google')
 # ---------------------------------------------------------------------------------------------------------------
 CDS_DATASETS = {'plev': 'reanalysis-era5-pressure-levels', 'surf': 'reanalysis-era5-single-levels',
                 'zsurf': 'reanalysis-era5-single-levels'}
@@ -669,12 +669,13 @@ def _gdex_fetch(task, raw_dir, root, area, step, plevels, retries, retry_wait, a
 def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', plevels=None, streams=('plev', 'surf'),
                        source='cds', product='reanalysis', zarr_store='ERA5.zarr', n_workers=None,
                        plev_variables=None, surf_variables=None, gdex_root=None, download_format='unarchived',
-                       verify=True, retries=3, retry_wait=60., time_chunk=720):
+                       verify=True, retries=3, retry_wait=60., time_chunk=720, google_root=None):
     """
     Fetch ERA5 for a period and a box into the zarr store eraDir/zarr_store, read by the downscaling.
 
     From the CDS, one request per stream and month (as ECMWF advises), at most 10 at a time (the CDS per-user limit).
-    From NCAR GDEX, one day per stream and task, read in spawned processes. Workers only download; the main thread
+    From NCAR GDEX or Google's public archive (no account, see era5_google.py), one day per stream and task, read in
+    spawned processes. Workers only download; the main thread
     reads each file as it arrives, checks it and writes it to the store (see era5_store.py). The surface geopotential
     is fetched once. Time steps already in the store are skipped, so an interrupted or failed run is completed by
     running again, and a longer period only fetches what is new. Data of the earlier layout (yearly/PLEV_*.nc,
@@ -688,12 +689,14 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
             their sums over the time step ending at the stamp
         plevels (list): pressure levels [hPa]
         streams (list): 'plev' and/or 'surf'
-        source (str): 'cds' or 'gdex'
+        source (str): 'cds', 'gdex' or 'google'
         product (str): CDS product type, 'reanalysis'
         zarr_store (str): store name in eraDir
-        n_workers (int): parallel downloads. Default 8 for the CDS (at most 10), 4 processes for GDEX
+        n_workers (int): parallel downloads. Default 8 for the CDS (at most 10), 4 processes for GDEX and Google
         plev_variables, surf_variables (list): CDS variable names. Default: what the downscaling reads
         gdex_root (str): GDEX root (path or URL). Default: /gdex/data/d633000 if it exists, else OSDF over HTTPS
+        google_root (str): root of the raw files of the Google archive (path, URL or gs://). Default: the public
+            bucket, over HTTPS
         download_format (str): CDS download format, 'unarchived' or 'zip' (both are read)
         verify (bool): verify the SSL certificate of the CDS
         retries (int): new attempts of a failed download, after retry_wait, 2 retry_wait, 4 retry_wait... seconds
@@ -707,8 +710,8 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
     """
     eraDir = Path(eraDir)
     streams = [s for s in es.STREAMS if s in streams]
-    if source not in ('cds', 'gdex'):
-        raise ValueError(f'ERA5 source {source} not supported: use cds or gdex')
+    if source not in SOURCES:
+        raise ValueError(f'ERA5 source {source} not supported: use {", ".join(SOURCES)}')
     if step not in es.STEP_HOURS:
         raise ValueError(f'step {step} not supported, use 1h, 3h or 6h')
     if 'plev' in streams and not plevels:
@@ -723,6 +726,8 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
                 (surf_variables and not set(surf_variables) <= gdex_surf):
             raise ValueError('GDEX gives the variables of the downscaling only (and the direct solar radiation and 10 m '
                              'wind of its options): leave varoi_plev and varoi_surf empty')
+    if source == 'google':
+        eg.check_request(product, plev_variables, surf_variables)
     area = es.snap_area(latN, latS, lonW, lonE)
     # None: the variables of the whole downscaling; a list, possibly empty: those (variables.py gives what the
     # target variables of a project take)
@@ -766,6 +771,13 @@ def fetch_era5_to_zarr(start, end, eraDir, latN, latS, lonE, lonW, step='1h', pl
                                   download_format=download_format, verify=verify, retries=retries,
                                   retry_wait=retry_wait, acc_hours=acc_hours)
         es.run(store, todo, fetch, n_workers=n, processes=False)
+    elif source == 'google':
+        root = eg.google_root(google_root)
+        logger.info(f'     Google archive {root}: anonymous, the rows of the box are read from the daily global files')
+        fetch = functools.partial(eg.fetch_task, raw_dir=raw, root=root, area=area, step=step, plevels=plevels,
+                                  plev_variables=plev_variables, surf_variables=surf_variables, retries=retries,
+                                  retry_wait=retry_wait, acc_hours=acc_hours)
+        es.run(store, todo, fetch, n_workers=n_workers or 4, processes=True)
     else:
         root = gdex_root_path(gdex_root)
         if _is_remote(root) and any(t.stream == 'plev' for t in todo):
