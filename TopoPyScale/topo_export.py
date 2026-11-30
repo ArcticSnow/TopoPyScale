@@ -1457,7 +1457,7 @@ def _write_crocus(fname, ds_pt, row, extra_pt, tstep, scale_precip, snow_partiti
                 'date_created': dt.datetime.now().strftime('%Y/%m/%d %H:%M:%S')}
 
     fo['ZS'] = np.float64(row.elevation)
-    fo['aspect'] = np.float64(np.rad2deg(row.aspect))
+    fo['aspect'] = np.float64(tp.aspect_from_north(row.aspect))     # clockwise from north (0 = south in TopoPyScale)
     fo['slope'] = np.float64(np.rad2deg(row.slope))
     fo['massif_number'] = np.float64(0)
     fo['LAT'] = row.latitude
@@ -1472,7 +1472,7 @@ def _write_crocus(fname, ds_pt, row, extra_pt, tstep, scale_precip, snow_partiti
                      '_FillValue': -9999999.0}
     fo.UREF.attrs = {'units': 'm', 'standard_name': 'UREF', 'long_name': 'Reference_Height_for_Wind',
                      '_FillValue': -9999999.0}
-    fo.aspect.attrs = {'units': 'degree from north', 'standard_name': 'aspect', 'long_name': 'slope aspect',
+    fo.aspect.attrs = {'units': 'degrees clockwise from north', 'standard_name': 'aspect', 'long_name': 'slope aspect',
                        '_FillValue': -9999999.0}
     fo.slope.attrs = {'units': 'degrees from horizontal', 'standard_name': 'slope', 'long_name': 'slope angle',
                       '_FillValue': -9999999.0}
@@ -1604,7 +1604,9 @@ def to_surfex(ds,
         fo['CO2air'] = (('Number_of_points','time'), np.zeros(fo.Tair.shape))
         fo['SCA_SWdown'] = (('Number_of_points','time'), np.zeros(fo.Tair.shape))
 
-        fo = fo.drop_vars(['precip', 'u', 'v', 'w', 'wd', 'vp', 'cse','SW_direct', 'cos_illumination', 'SW_diffuse', 'precip_lapse_rate', 'tp' ])
+        # a store of target variables (outputs.variables) may lack some of them
+        fo = fo.drop_vars(['precip', 'u', 'v', 'w', 'wd', 'vp', 'cse', 'SW_direct', 'cos_illumination', 'SW_diffuse',
+                           'precip_lapse_rate', 'tp'], errors='ignore')
 
         fo.Tair.attrs = {'units': 'K', 'standard_name': 'Tair', 'long_name': 'Near Surface Air Temperature',
                          '_FillValue': -9999999.0}
@@ -1642,7 +1644,7 @@ def to_surfex(ds,
 
         ds_pts = xr.Dataset(df_pts).rename_dims({'dim_0':'Number_of_points'})
         fo['ZS'] = (('Number_of_points'), np.float64(ds_pts.elevation.sel(Number_of_points=fo.Number_of_points).values))
-        fo['aspect'] = (('Number_of_points'), np.float64(np.rad2deg(ds_pts.aspect.sel(Number_of_points=fo.Number_of_points).values)))
+        fo['aspect'] = (('Number_of_points'), np.float64(tp.aspect_from_north(ds_pts.aspect.sel(Number_of_points=fo.Number_of_points).values)))
         fo['slope'] = (('Number_of_points'), np.float64(np.rad2deg(ds_pts.slope.sel(Number_of_points=fo.Number_of_points).values)))
         fo['massif_number'] = (('Number_of_points'), np.zeros(fo.ZS.shape) + np.float64(0))
         fo['LAT'] = (('Number_of_points'), ds_pts.latitude.sel(Number_of_points=fo.Number_of_points).values)
@@ -1658,7 +1660,7 @@ def to_surfex(ds,
                          '_FillValue': -9999999.0}
         fo.UREF.attrs = {'units': 'm', 'standard_name': 'UREF', 'long_name': 'Reference_Height_for_Wind',
                          '_FillValue': -9999999.0}
-        fo.aspect.attrs = {'units': 'degree from north', 'standard_name': 'aspect', 'long_name': 'slope aspect',
+        fo.aspect.attrs = {'units': 'degrees clockwise from north', 'standard_name': 'aspect', 'long_name': 'slope aspect',
                            '_FillValue': -9999999.0}
         fo.slope.attrs = {'units': 'degrees from horizontal', 'standard_name': 'slope', 'long_name': 'slope angle',
                           '_FillValue': -9999999.0}
@@ -1855,6 +1857,12 @@ def _tc(mp, fname_format='TC_pt_*.txt', **kw):
     return to_TC(mp.downscaled_pts, fname_format=mp.config.outputs.path / fname_format, n_jobs=mp._export_jobs(),
                  **kw)
 
+
+# Version of the files an export writes, for those whose files changed in a release. An export recorded with an
+# earlier version (outputs/exports.json) is written again, even if the downscaled store did not change.
+# crocus, surfex 2 (1.3): the aspect is written clockwise from north; it was the TopoPyScale aspect (0 = south)
+# labelled from north, so north and south were swapped.
+EXPORT_VERSIONS = {'crocus': 2, 'surfex': 2}
 
 EXPORTS = {
     'netcdf': (lambda mp, **kw: mp.to_netcdf(**kw), 'all points in one compressed netcdf file (output.nc)'),

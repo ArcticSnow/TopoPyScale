@@ -66,6 +66,21 @@ def test_run_does_every_step_then_reuses_them(project):
     assert fsm[1].is_file()                              # a missing file: export written again
 
 
+def test_a_new_export_version_writes_the_files_again(project, monkeypatch):
+    """Files of an export whose format changed in a release (topo_export.EXPORT_VERSIONS) are written again."""
+    from TopoPyScale import topo_export as te
+    root, cfg = project
+    quiet(new(cfg).run)
+    f = root / 'outputs' / 'output.nc'
+    mtime = f.stat().st_mtime_ns
+    monkeypatch.setitem(te.EXPORT_VERSIONS, 'netcdf', 2)
+    quiet(new(cfg).run)
+    assert f.stat().st_mtime_ns != mtime
+    mtime = f.stat().st_mtime_ns
+    quiet(new(cfg).run)
+    assert f.stat().st_mtime_ns == mtime                 # then up to date again
+
+
 def test_run_until_and_rerun_from(project):
     root, cfg = project
     mp = new(cfg)

@@ -129,6 +129,21 @@ def test_crocus_one_point_per_file(ds, tmp_path):
     np.testing.assert_allclose(fo.Tair.values[:, 0], ds.t.isel(point_name=7).values, rtol=1e-6)
 
 
+@pytest.mark.parametrize('export', ['crocus', 'surfex'])
+def test_crocus_and_surfex_aspect_is_clockwise_from_north(ds, tmp_path, export):
+    """TopoPyScale aspect: 0 = south, pi/2 = east. CROCUS and SURFEX forcing: degrees clockwise from north."""
+    pts = df_pts(ds)
+    pts['aspect'] = np.resize([0, np.pi / 2, np.pi, 3 * np.pi / 2], len(pts))      # south, east, north, west
+    if export == 'crocus':
+        files = quiet(te.to_crocus, ds, pts, tmp_path / 'CROCUS_pt_*.nc')
+        got = [xr.load_dataset(f).aspect.values.ravel()[0] for f in files[:4]]
+    else:
+        quiet(te.to_surfex, ds, pts, str(tmp_path / 'FORCING*.nc'), year_start=2020, year_end=2020)
+        fo = xr.load_dataset(sorted(tmp_path.glob('FORCING*.nc'))[0])
+        got = list(fo.aspect.values[:4])
+    np.testing.assert_allclose(got, [180, 90, 0, 270], atol=1e-9)
+
+
 def test_exports_take_the_lat_lon_of_df_centroids(ds, tmp_path):
     """df_centroids of TopoSUB holds lat and lon, without latitude and longitude."""
     pts = df_pts(ds).drop(columns=['latitude', 'longitude'])

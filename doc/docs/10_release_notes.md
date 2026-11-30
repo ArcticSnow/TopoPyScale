@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.3.0 (in development)
+
+### Fixes
+
+1. **CROCUS and SURFEX exports: north and south were swapped in the aspect.** They wrote TopoPyScale's aspect (0 = south) labelled as degrees from north. They now write the azimuth clockwise from north (0 = north, 90 = east). Exports written by earlier versions are written again at the next `mp.run()` or `mp.export()`, as their format version changed (`topo_export.EXPORT_VERSIONS`).
+2. The aspect convention is stated where it was missing: the attributes of `aspect`, `aspect_cos` and `aspect_sin` in `ds_param.nc`, and the docstring of `topo_param.gradient_d8()`, which said clockwise from north. The values are unchanged: 0 = south, positive towards east, as the documentation said. `topo_param.aspect_from_north()` converts it.
+3. The SURFEX export no longer fails on a store of target variables (`outputs.variables`) that lacks some of the variables it removes.
+
 ## 1.2.0
 
 TopoPyScale 1.2 makes a project quicker to set up and to run, without removing any option.

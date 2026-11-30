@@ -652,7 +652,10 @@ class Topoclass(object):
         for ename, opts in exports:
             # an export given twice, with other options, is recorded once per options
             key = ename if [e for e, _ in exports].count(ename) == 1 else f'{ename}:{pv.dumps(opts)}'
-            expected = pv.record('export', {'name': ename, 'options': opts}, {'downscaling': down})
+            spec = {'name': ename, 'options': opts}
+            if ename in te.EXPORT_VERSIONS:         # files of an earlier version are written again
+                spec['version'] = te.EXPORT_VERSIONS[ename]
+            expected = pv.record('export', spec, {'downscaling': down})
             saved = records.get(key, {})
             files = [self.config.outputs.path / f for f in saved.get('files', [])]
             if not force and down and pv.same(saved.get('record'), expected) and files and \

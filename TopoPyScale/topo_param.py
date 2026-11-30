@@ -298,9 +298,12 @@ def compute_dem_param(dem_file, fname='ds_param.nc', project_directory=Path('./'
     ds.y.attrs = {'units': 'm'}
     ds.elevation.attrs = {'units': 'm'}
     ds.slope.attrs = {'units': 'rad'}
-    ds.aspect.attrs = {'units': 'rad'}
-    ds.aspect_cos.attrs = {'units': 'cosinus'}
-    ds.aspect_sin.attrs = {'units': 'sinus'}
+    ds.aspect.attrs = {'units': 'rad', 'long_name': 'slope aspect',
+                       'description': 'direction the slope faces: 0 = south, pi/2 = east, pi = north, 3 pi/2 = west '
+                                      '(the convention of the solar azimuth). Clockwise from north: '
+                                      '(pi - aspect) mod 2 pi, topo_param.aspect_from_north()'}
+    ds.aspect_cos.attrs = {'units': '1', 'description': 'cos(aspect): 1 facing south, -1 facing north'}
+    ds.aspect_sin.attrs = {'units': '1', 'description': 'sin(aspect): 1 facing east, -1 facing west'}
     if 'svf' in ds:
         ds.svf.attrs = {'units': 'ratio', 'standard_name': 'svf', 'long_name': 'Sky view factor'}
 
@@ -360,13 +363,18 @@ def gradient_d8(dem, dx, dy, aspect_rad=False):
         | g | h | i |
     dz/dx = ((c + 2f + i) - (a + 2d + g)) / (8 dx) and dz/dy = ((g + 2h + i) - (a + 2b + c)) / (8 dy).
 
+    The aspect is the direction the slope faces, from south and positive towards east: 0 = south, 90 = east,
+    180 = north, 270 = west, for a north-up raster (dy < 0). It is the convention of the solar azimuth in TopoPyScale,
+    so the illumination angle takes their difference. aspect_from_north() converts it to the azimuth clockwise from
+    north of GIS tools. Flat cells get 180.
+
     Args:
         dem (array): elevation (y, x)
         dx, dy (float): cell size along x and y (dy < 0 for a north-up raster)
-        aspect_rad (bool): return the aspect in IPW radians (0 = south, positive east) instead of degrees
+        aspect_rad (bool): return the aspect in radians instead of degrees (same convention)
 
     Returns:
-        slope [rad], aspect [deg clockwise from north, or IPW rad]
+        slope [rad], aspect [deg in [0, 360), 0 = south, 90 = east; rad with aspect_rad]
     """
     p = np.pad(dem, pad_width=1, mode='edge')
     p[0, :] = p[1, :] + (p[1, :] - p[2, :])
@@ -380,10 +388,27 @@ def gradient_d8(dem, dx, dy, aspect_rad=False):
     aspect = 90 - a
     aspect[a < 0] = 90 - a[a < 0]
     aspect[a > 90] = 360 - a[a > 90] + 90
-    aspect[(dz_dy == 0) & (dz_dx == 0)] = 180   # flat: south, as IPW
+    aspect[(dz_dy == 0) & (dz_dx == 0)] = 180   # flat cells (slope 0, so no effect on the illumination)
     if aspect_rad:
-        aspect = np.pi - aspect * np.pi / 180
+        aspect = np.deg2rad(aspect)
     return slope, aspect
+
+
+def aspect_from_north(aspect, degrees=True):
+    """
+    Azimuth a slope faces, clockwise from north (0 = north, 90 = east, 180 = south, 270 = west), the convention of
+    GIS tools and of the CROCUS and SURFEX forcing files, from a TopoPyScale aspect.
+
+    Args:
+        aspect (float or array): TopoPyScale aspect [rad]: 0 = south, pi/2 = east, pi = north, 3 pi/2 = west
+            (ds_param.nc, df_centroids)
+        degrees (bool): return degrees in [0, 360), else radians in [0, 2 pi)
+
+    Returns:
+        float or array: azimuth clockwise from north
+    """
+    a = np.mod(np.pi - np.asarray(aspect, dtype=float), 2 * np.pi)
+    return np.rad2deg(a) if degrees else a
 
 
 def _aspect_south(dem, dx, dy):

@@ -82,7 +82,7 @@ Files in the folder:
 - `forcing/YYYY-MM-DD.nc`: daily files with `SW`, `LW` (W m-2), `precip` (kg m-2 s-1), `t` (K), `RH` (%), `ws` (m s-1) and `p` (Pa), the units MuSA expects with its default `forcing_multiplier`. MuSA reads every `*.nc` file in this folder (`nc_forcing_path`), so keep other files out of it.
 - `mask.nc`: 1 for the cells to simulate, NaN for the cells to skip (`nc_maks_path`). Set cells to NaN to run a subset.
 - `DEM.nc` (`grid`): elevation on the same grid (`dem_path`).
-- `points_meta.csv` (`points`): for each point the MuSA result file (`musa_cell`), the point id (`musa_y`), `musa_x` = 0, `point_name`, and its x, y, lon, lat, elevation, slope, aspect and svf.
+- `points_meta.csv` (`points`): for each point the MuSA result file (`musa_cell`), the point id (`musa_y`), `musa_x` = 0, `point_name`, and its x, y, lon, lat, elevation, slope, aspect and svf (slope and aspect in radians, aspect 0 = south, positive towards east).
 
 The variables are in the units MuSA expects, so its `forcing_multiplier` and `forcing_offset` keep their defaults: `RH` is `100 * q_2_rh(t, p, q)` and `precip` is `tp` divided by the timestep in seconds. The matching settings in MuSA's `config.py` are:
 
@@ -114,7 +114,9 @@ Snowmodel is a snow model focused on wind redistribution.
 [CROCUS](https://gmd.copernicus.org/articles/5/773/2012/gmd-5-773-2012.pdf) is a 1D physical model developed by Meteo France to simulate the evolution of snowpack state variables and snow metamorphic path.
 
 ### SURFEX Format
-[Surfex](http://www.cnrm.meteo.fr/surfex/) is a land -surface model devellopped at Météo-France by the Centre Nationale de Recherche Mtéorologique (CNRM). CROCUS is a snow module within Surfex. 
+[Surfex](http://www.cnrm.meteo.fr/surfex/) is a land -surface model devellopped at Météo-France by the Centre Nationale de Recherche Mtéorologique (CNRM). CROCUS is a snow module within Surfex.
+
+The CROCUS and SURFEX files hold the slope in degrees and the aspect in degrees clockwise from north (0 = north, 90 = east), as SURFEX reads them. 
 
 ### SNOWPACK Format
 [SNOWPACK](https://www.slf.ch/en/services-and-products/snowpack.html) is a physical model developped at SLF, Switzerland to simulate the evolution a snowpack state variables and snow metamorphic path.
