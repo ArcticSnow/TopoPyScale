@@ -80,7 +80,7 @@ def _parser():
             c.add_argument('--end', help='project.end')
             c.add_argument('--cores', type=int, help='project.cpu_cores')
         if name == 'report':
-            c.add_argument('--points', nargs='+', metavar='NAME', help='points whose series are embedded')
+            c.add_argument('--points', nargs='+', metavar='NAME', help='points whose daily series are embedded when the maps over time are coarser')
             c.add_argument('-o', '--output', help='file (default report.html in the outputs folder)')
         c.set_defaults(func=func)
     return p

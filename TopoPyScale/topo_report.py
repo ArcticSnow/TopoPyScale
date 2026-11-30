@@ -5,16 +5,18 @@ The file holds its data and code: it opens in a browser without a server or a ne
 cluster to a laptop. It shows what exists when it is written, from any step on:
 
 - the project: period, sampling, points, ERA5 store, the TopoPyScale that made the outputs;
-- a map of the DEM (hillshade) with the clusters or points, coloured by a terrain parameter or the period mean (sum
-  for precipitation) of a downscaled variable, and the ERA5 grid nodes;
-- for the point clicked: its terrain and its series (daily, weekly or monthly means), against the domain mean
-  (clusters weighted by their area);
+- a map of the DEM (hillshade), coloured by a terrain parameter, an extra layer, or a downscaled variable: its mean
+  (total for precipitation) over the period, its value on a date (a slider over the days, weeks or months), or its
+  mean at an hour of the day, by month (the diurnal cycle). Clusters colour their cells; the ERA5 grid nodes;
+- for the point clicked: its terrain and its series, or its diurnal cycle, against the domain mean (clusters
+  weighted by their area); clicking a chart moves the map to that date or hour;
 - a table of the points, the state of the outputs (mp.status()), the physics checks, the exports and the
   configuration (outputs/reproduce.yml).
 
-Its size is bounded: the map is reduced to MAP_PIXELS on its longest side, and the series of at most max_values
-values (2.5 million, about 7 MB) are embedded, quantized on 16 bits. With more points than fit, a subset spread over
-the elevations is embedded (and the points asked for); the others are on the map and in the table.
+Its size is bounded: the map is reduced to MAP_PIXELS on its longest side; the series of every point are embedded
+at the finest step (day, week, month, year) that fits in max_values values (3 million, quantized on 16 bits, about
+8 MB), with daily series of a subset of the points when that step is coarser (those asked for, and others spread over
+the elevations); the diurnal cycle takes at most a third of max_values.
 
 S. Filhol, J. Fiddes and contributors
 """
@@ -33,7 +35,9 @@ logger = logging.getLogger(__name__)
 FILE = 'report.html'
 TEMPLATE = Path(__file__).with_name('report_template.html')
 MAP_PIXELS = 700            # longest side of the map, in cells of the reduced DEM
-MAX_VALUES = 2_500_000      # values of series embedded: points x time steps x variables
+# values of the maps over time (points x steps x variables); a third of it more for the finer series of some points,
+# and a third for the diurnal cycle
+MAX_VALUES = 3_000_000
 EXPORT_RECORDS = 'exports.json'   # written by Topoclass.export()
 
 # downscaled variables shown: name, label, unit, (scale, offset) from the store's units, period mean or sum
@@ -214,10 +218,58 @@ def _aggregate(block, starts, how):
         return np.where(count > 0, total if how == 'sum' else total / count, np.nan), total, count
 
 
-def _series(mp, ds, points, weights, names=None, max_values=MAX_VALUES, block_values=20_000_000):
+AGG_STEPS = [('1D', 'day'), ('7D', 'week'), ('MS', 'month'), ('YS', 'year')]
+
+
+def _choose(points, k, names):
+    """k points: those asked for, then others spread over the range of elevations."""
+    n = len(points)
+    chosen = [points.index.get_loc(p) for p in names]
+    if k > len(chosen):
+        order = np.argsort(points.elevation.fillna(0).values, kind='stable')
+        spread = order[np.unique(np.round(np.linspace(0, n - 1, k)).astype(int))]
+        chosen += [int(i) for i in spread if i not in chosen][:k - len(chosen)]
+    return np.array(sorted(set(chosen)), dtype=int)
+
+
+def _codes(times, by_month):
+    """Class of each time step for the diurnal cycle: hour of the day (UTC), and month of the year if by_month."""
+    hours = np.unique(times.hour)
+    months = np.unique(times.month) if by_month else np.array([0])
+    code = np.searchsorted(hours, times.hour) + (len(hours) * np.searchsorted(months, times.month) if by_month else 0)
+    return code, hours, months
+
+
+class _Block:
+    """Values of one time block (frames, series, diurnal) of one variable, filled block of points by block."""
+
+    def __init__(self, n_rows, n_steps, weights):
+        self.values = np.full((n_rows, n_steps), np.nan)
+        self.wsum, self.wcount, self.w = np.zeros(n_steps), np.zeros(n_steps), weights
+
+    def domain_add(self, agg, a, b):
+        ok = np.isfinite(agg)
+        self.wsum += (np.where(ok, agg, 0.) * self.w[a:b, None]).sum(0)
+        self.wcount += (ok * self.w[a:b, None]).sum(0)
+
+    def domain(self):
+        with np.errstate(invalid='ignore', divide='ignore'):
+            return np.where(self.wcount > 0, self.wsum / self.wcount, np.nan)
+
+
+def _time_data(mp, ds, points, weights, names=None, max_values=MAX_VALUES, block_values=10_000_000):
     """
-    Period statistics of each point, and series of a subset of points with the domain mean (weighted), in one pass
-    over the store by blocks of points.
+    What the report shows of the downscaled store, in one pass over it by blocks of points:
+
+    - stats: the mean (total for precipitation) of each point over the period, for the map;
+    - frames: the series of every point at the finest step (day, week, month, year) whose values fit in max_values:
+      the maps over time, and the series of the points;
+    - series: when the frames are coarser than the step of the period (aggregation()), the series of a subset of
+      points at that step (max_values / 3 values): those asked for (names), then others spread over the elevations;
+    - diurnal: the mean of every point at each hour of the day (UTC), by month of the year if it fits in
+      max_values / 3 values.
+
+    Each comes with its domain mean, weighted (clusters by their area). Returns (stats, frames, series, diurnal).
     """
     c = mp.config
     start = pd.Timestamp(c.project.start)
@@ -225,52 +277,93 @@ def _series(mp, ds, points, weights, names=None, max_values=MAX_VALUES, block_va
     ds = ds.sel(time=slice(start, end))
     variables = [v for v in VARIABLES if v[0] in ds.data_vars]
     if not variables or ds.sizes['time'] == 0:
-        return [], None
-    freq, label = aggregation(start, end)
+        return [], None, None, None
     times = pd.DatetimeIndex(ds.time.values)
-    starts, periods = _bins(times, freq)
-    n, nt = len(points), len(starts)
-    k = int(max(1, min(n, max_values // max(1, nt * len(variables)))))
+    n, nv = len(points), len(variables)
     names = [p for p in (names or []) if p in points.index]
-    chosen = [points.index.get_loc(p) for p in names]
-    if k > len(chosen):
-        order = np.argsort(points.elevation.fillna(0).values, kind='stable')
-        spread = order[np.unique(np.round(np.linspace(0, n - 1, k)).astype(int))]
-        chosen += [int(i) for i in spread if i not in chosen][:k - len(chosen)]
-    chosen = np.array(sorted(set(chosen)), dtype=int)
+    fine = aggregation(start, end)
+    frames = None
+    for freq, label in AGG_STEPS[[f for f, _ in AGG_STEPS].index(fine[0]):]:
+        starts, periods = _bins(times, freq)
+        if n * len(starts) * nv <= max_values:
+            frames = {'freq': freq, 'label': label, 'starts': starts, 'periods': periods}
+            break
+    detail = None
+    if frames is None or frames['freq'] != fine[0]:
+        starts, periods = _bins(times, fine[0])
+        k = int(min(n, (max_values // 3) // max(1, len(starts) * nv)))
+        if k or names:
+            detail = {'freq': fine[0], 'label': fine[1], 'starts': starts, 'periods': periods,
+                      'chosen': _choose(points, max(k, 1), names)}
+    n_hours, n_months = len(np.unique(times.hour)), len(np.unique(times.month))
+    diurnal = None
+    for by_month in ([True, False] if n_months > 1 else [False]):
+        size = n * n_hours * (n_months if by_month else 1) * nv
+        if size <= max_values // 3:
+            code, hours, months = _codes(times, by_month)
+            order = np.argsort(code, kind='stable')
+            first = np.flatnonzero(np.r_[True, np.diff(code[order]) != 0])
+            diurnal = {'by_month': by_month, 'hours': hours, 'months': months, 'order': order, 'first': first,
+                       'present': code[order][first], 'n_codes': len(hours) * len(months)}
+            break
     w = np.asarray(weights, dtype='float64')
     step = max(1, int(block_values // max(1, len(times))))
-    out = {'agg': label, 'times': [t.strftime('%Y-%m-%d') for t in periods], 'points': chosen.tolist(), 'vars': []}
-    map_stats, totals = [], {}
+    stats, out_f, out_s, out_d, totals = [], [], [], [], {}
     for name, lab, unit, (scale, offset), how in variables:
         stat = np.full(n, np.nan)
-        wsum, wcount = np.zeros(nt), np.zeros(nt)
-        sel = np.full((len(chosen), nt), np.nan)
+        bf = _Block(n, len(frames['starts']), w) if frames else None
+        bs = _Block(len(detail['chosen']), len(detail['starts']), w) if detail else None
+        bd = _Block(n, diurnal['n_codes'], w) if diurnal else None
         for a in range(0, n, step):
-            block = ds[name].isel(point_name=slice(a, a + step)).transpose('point_name', 'time').values
+            b = min(n, a + step)
+            block = ds[name].isel(point_name=slice(a, b)).transpose('point_name', 'time').values
             block = block.astype('float64') * scale + offset
-            agg, total, count = _aggregate(block, starts, how)
-            tot, cnt = total.sum(1), count.sum(1)
+            ok = np.isfinite(block)
+            tot, cnt = np.where(ok, block, 0.).sum(1), ok.sum(1)
             with np.errstate(invalid='ignore', divide='ignore'):
-                stat[a:a + step] = np.where(cnt > 0, tot if how == 'sum' else tot / cnt, np.nan)
-            ok = np.isfinite(agg)
-            wsum += (np.where(ok, agg, 0.) * w[a:a + step, None]).sum(0)
-            wcount += (ok * w[a:a + step, None]).sum(0)
-            here = (chosen >= a) & (chosen < a + step)
-            sel[here] = agg[chosen[here] - a]
-        with np.errstate(invalid='ignore', divide='ignore'):
-            domain = np.where(wcount > 0, wsum / wcount, np.nan)
-        out['vars'].append({'key': name, 'label': lab, 'unit': unit, 'how': how, 'domain': _list(domain, 4),
-                            **_quantized(sel)})
-        map_stats.append({'key': name, 'label': f'{lab}, {"total" if how == "sum" else "mean"} over the period',
-                          'unit': unit, 'values': _list(stat, 3), 'group': 'Downscaled'})
+                stat[a:b] = np.where(cnt > 0, tot if how == 'sum' else tot / cnt, np.nan)
+            if bf:
+                agg = _aggregate(block, frames['starts'], how)[0]
+                bf.values[a:b] = agg
+                bf.domain_add(agg, a, b)
+            if bs:
+                agg = _aggregate(block, detail['starts'], how)[0]
+                here = (detail['chosen'] >= a) & (detail['chosen'] < b)
+                bs.values[here] = agg[detail['chosen'][here] - a]
+                bs.domain_add(agg, a, b)
+            if bd:
+                agg = np.full((b - a, diurnal['n_codes']), np.nan)
+                agg[:, diurnal['present']] = _aggregate(block[:, diurnal['order']], diurnal['first'], 'mean')[0]
+                bd.values[a:b] = agg
+                bd.domain_add(agg, a, b)
+        meta = {'key': name, 'label': lab, 'unit': unit, 'how': how}
+        if bf:
+            out_f.append({**meta, 'domain': _list(bf.domain(), 4), **_quantized(bf.values)})
+        if bs:
+            out_s.append({**meta, 'domain': _list(bs.domain(), 4), **_quantized(bs.values)})
+        if bd:
+            out_d.append({**meta, 'domain': _list(bd.domain(), 4), **_quantized(bd.values)})
+        stats.append({'key': name, 'label': f'{lab}, {"total" if how == "sum" else "mean"} over the period',
+                      'unit': unit, 'values': _list(stat, 3), 'group': 'Downscaled', 'time': True})
         totals[name] = stat
     if 'snowfall' in totals and 'tp' in totals:
         with np.errstate(invalid='ignore', divide='ignore'):
             share = 100 * totals['snowfall'] / np.where(totals['tp'] > 0, totals['tp'], np.nan)
-        map_stats.append({'key': 'snow_share', 'label': 'Snowfall share of precipitation', 'unit': '%',
-                          'values': _list(share, 1), 'group': 'Downscaled'})
-    return map_stats, out
+        stats.append({'key': 'snow_share', 'label': 'Snowfall share of precipitation', 'unit': '%',
+                      'values': _list(share, 1), 'group': 'Downscaled'})
+    dates = lambda idx: [t.strftime('%Y-%m-%d') for t in idx]   # noqa: E731
+    f_out = {'agg': frames['label'], 'times': dates(frames['periods']), 'vars': out_f} if frames else None
+    s_out = {'agg': detail['label'], 'times': dates(detail['periods']), 'points': detail['chosen'].tolist(),
+             'vars': out_s} if detail else None
+    d_out = {'by_month': diurnal['by_month'], 'hours': diurnal['hours'].tolist(),
+             'months': diurnal['months'].tolist(), 'step_hours': int(_step_hours(times)), 'vars': out_d} \
+        if diurnal else None
+    return stats, f_out, s_out, d_out
+
+
+def _step_hours(times):
+    """Time step of the store, in hours."""
+    return max(1, int(round(np.median(np.diff(times.values)) / np.timedelta64(1, 'h')))) if len(times) > 1 else 1
 
 
 def _layers(mp, pts):
@@ -353,7 +446,7 @@ def build(mp, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXELS):
                     'dem': str(c.dem.file), 'epsg': c.dem.epsg},
         'status': _status(mp), 'checks': _checks(c.outputs.path / 'physics_checks.csv'),
         'exports': _exports(c.outputs.path / EXPORT_RECORDS), 'map': None, 'era5': None, 'points': None,
-        'stats': [], 'series': None, 'layers': []}
+        'stats': [], 'frames': None, 'series': None, 'diurnal': None, 'layers': []}
     data['config_file'], data['config'] = _config_text(mp)
     area = None
     if mp._output_path('dem_param').is_file():
@@ -382,7 +475,8 @@ def build(mp, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXELS):
                               'group': 'Layers', 'kind': layer['kind'], 'classes': layer['classes'],
                               'share': layer['share']})
     if ds_down is not None:
-        stats, data['series'] = _series(mp, ds_down, pts, weights, points, max_values)
+        stats, data['frames'], data['series'], data['diurnal'] = _time_data(mp, ds_down, pts, weights, points,
+                                                                            max_values)
         data['stats'] += stats
     return data
 
@@ -405,8 +499,8 @@ def write(mp, path=None, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXE
     Args:
         mp (Topoclass): the project
         path (str): file. Default outputs/report.html
-        points (list): names of points whose series are embedded whatever their number
-        max_values (int): values of series embedded (points x time steps x variables)
+        points (list): names of points whose finer series are embedded when the maps over time are coarser
+        max_values (int): values of the maps over time (points x steps x variables), the size of the file
         max_pixels (int): longest side of the map
 
     Returns:

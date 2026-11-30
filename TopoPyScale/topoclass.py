@@ -626,17 +626,18 @@ class Topoclass(object):
 
     def report(self, path=None, points=None, max_values=trp.MAX_VALUES):
         """
-        Write the report of the project in one HTML file, outputs/report.html: a map of the points (coloured by a
-        terrain parameter or a downscaled variable), the series of each point against the domain mean, the table of
-        the points, the state of the outputs, the physics checks, the exports and the configuration. It opens in a
-        browser without a server or a network. It shows the outputs that exist, from any step on. mp.run() writes it
-        at the end (outputs.report). See topo_report.py.
+        Write the report of the project in one HTML file, outputs/report.html: a map of the points coloured by a
+        terrain parameter, an extra layer or a downscaled variable (over the period, by date, or by hour of the day),
+        the series and diurnal cycle of each point against the domain mean, the table of the points, the state of the
+        outputs, the physics checks, the exports and the configuration. It opens in a browser without a server or a
+        network. It shows the outputs that exist, from any step on. mp.run() writes it at the end (outputs.report).
+        See topo_report.py.
 
         Args:
             path (str): file. Default outputs/report.html
-            points (list): names of points whose series are embedded. Others, up to max_values values, are chosen
-                over the range of elevations
-            max_values (int): series values embedded (points x time steps x variables): the size of the file
+            points (list): names of points whose daily series are embedded when the maps over time are coarser
+                (long periods, many points). Others are chosen over the range of elevations
+            max_values (int): values of the maps over time (points x steps x variables): the size of the file
 
         Returns:
             Path: the report

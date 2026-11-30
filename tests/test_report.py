@@ -69,10 +69,11 @@ def test_run_writes_a_report_whose_data_are_the_outputs(project):
     m = d['map']
     labels = np.frombuffer(base64.b64decode(m['labels']), dtype='<i4').reshape(m['height'], m['width'])
     assert set(np.unique(labels)) <= set(range(4)) and m['view'][0] <= m['extent'][0]
-    # series: daily means of the store, for every point (few enough), and the area-weighted domain mean
+    # maps over time: daily means of the store for every point (few enough), and the area-weighted domain mean;
+    # no subset of finer series is needed
     down = xr.open_zarr(root / 'outputs' / 'downscaled' / 'down.zarr').load()
-    s = d['series']
-    assert s['agg'] == 'day' and s['points'] == [0, 1, 2, 3] and len(s['times']) == 2
+    s = d['frames']
+    assert s['agg'] == 'day' and len(s['times']) == 2 and d['series'] is None
     t = next(v for v in s['vars'] if v['key'] == 't')
     daily = (down.t - 273.15).resample(time='1D').mean().transpose('point_name', 'time').values
     np.testing.assert_allclose(dequantize(t, daily.shape), daily, atol=1e-3 * np.ptp(daily) + 1e-6)
@@ -82,6 +83,13 @@ def test_run_writes_a_report_whose_data_are_the_outputs(project):
     assert tp['how'] == 'sum'
     stat = next(x for x in d['stats'] if x['key'] == 'tp')
     np.testing.assert_allclose(stat['values'], down.tp.sum('time').values, rtol=1e-3)
+    # diurnal cycle: the mean of each point at each hour of the day (one month: not by month)
+    di = d['diurnal']
+    assert not di['by_month'] and di['hours'] == list(range(24))
+    t = next(v for v in di['vars'] if v['key'] == 't')
+    hourly = (down.t - 273.15).groupby('time.hour').mean().transpose('point_name', 'hour').values
+    np.testing.assert_allclose(dequantize(t, hourly.shape), hourly, atol=1e-3 * np.ptp(hourly) + 1e-6)
+    np.testing.assert_allclose(t['domain'], (hourly * w[:, None]).sum(0), atol=1e-3)
     # nothing in the data can close the script block
     assert '</script' not in path.read_text().split('id="data">')[1].split('</script>')[0]
 
@@ -104,14 +112,15 @@ def test_size_is_bounded_and_points_can_be_asked(project):
     quiet(mp.run)
     assert not (root / 'outputs' / 'report.html').exists()
     names = list(mp.points.point_name.astype(str))
-    # room for one point only: the one asked for
-    path = quiet(mp.report, path=root / 'small.html', points=[names[2]], max_values=10)
-    d = payload(path)
-    assert d['series']['points'] == [2]
-    # room for two: spread over the elevations, the lowest and the highest
-    d = payload(quiet(mp.report, path=root / 'two.html', max_values=2 * 2 * 9))
-    elev = np.array(d['points']['elevation'])
-    assert sorted(d['series']['points']) == sorted([int(np.argmin(elev)), int(np.argmax(elev))])
+    # no room for the maps over time: the series of the point asked for only
+    d = payload(quiet(mp.report, path=root / 'small.html', points=[names[2]], max_values=10))
+    assert d['frames'] is None and d['diurnal'] is None and d['series']['points'] == [2]
+    # room for weekly maps (one week here, 4 points x 7 variables) but not daily ones
+    d = payload(quiet(mp.report, path=root / 'weekly.html', max_values=40))
+    assert d['frames']['agg'] == 'week' and len(d['frames']['times']) == 1
+    # a subset spread over the elevations: the lowest and the highest
+    pts = pd.DataFrame({'elevation': [1500., 1800., 1600., 1400.]}, index=list('abcd'))
+    assert list(trp._choose(pts, 2, [])) == [1, 3] and list(trp._choose(pts, 2, ['c'])) == [2, 3]
 
 
 def test_aggregation_steps():
@@ -145,6 +154,10 @@ def test_command(project):
     assert code == 0 and (root / 'r.html').is_file() and 'open it in a browser' in out.getvalue()
 
 
+def case_day(i):
+    return (pd.Timestamp('2020-06-18') + pd.Timedelta(days=i)).date()
+
+
 def test_page_runs_in_a_browser(project):
     """The page draws its map, charts and tables without a script error (needs playwright and a browser)."""
     pytest.importorskip('playwright')
@@ -167,10 +180,25 @@ def test_page_runs_in_a_browser(project):
                 page.locator('#points-table tbody tr').nth(1).click()
                 assert page.locator('#point-title').text_content().startswith('Point ')
                 page.select_option('#stat', index=1)
+                # a terrain parameter has no time: the map stays on the period
+                assert page.locator('#mode-date').is_disabled()
                 page.locator('#charts svg').first.scroll_into_view_if_needed()
                 box = page.locator('#charts svg').first.bounding_box()
                 page.mouse.move(box['x'] + box['width'] / 2, box['y'] + 50)
                 assert page.locator('#charts .tooltip').first.is_visible()
+                # a click on a chart: the map of that variable on that date
+                page.mouse.click(box['x'] + box['width'] * 0.9, box['y'] + 50)
+                assert page.locator('#mode-date').get_attribute('aria-pressed') == 'true'
+                assert page.locator('#frame-label').text_content() == str(case_day(1))
+                page.locator('#frame').fill('0')
+                assert page.locator('#frame-label').text_content() == str(case_day(0))
+                # the diurnal cycle: charts by hour
+                page.click('#mode-hour')
+                page.locator('#dhour').fill('5')
+                assert page.locator('#hour-label').text_content() == '05:00 UTC'
+                assert 'mean at each hour' in page.locator('#charts figcaption').first.text_content()
+                page.click('#mode-period')
+                assert page.locator('#date-controls').is_hidden() and page.locator('#hour-controls').is_hidden()
             b.close()
     except Error as e:
         pytest.skip(f'no browser: {e}')

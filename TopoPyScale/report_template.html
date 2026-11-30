@@ -23,6 +23,7 @@
   }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
 header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
 header { padding-top: 24px; }
@@ -37,14 +38,24 @@ section { background: var(--surface); border: 1px solid var(--border); border-ra
 .two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; background: none; border: 0; padding: 0; }
 .two > section { margin: 0; }
 @media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
-.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 10px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 10px; }
 select, button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 3px 8px; }
 button { cursor: pointer; }
+button:disabled { cursor: default; opacity: 0.45; }
+.seg { display: inline-flex; border: 1px solid var(--axis); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; border-right: 1px solid var(--axis); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--s1); color: #ffffff; }
+.slider { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; }
+.slider input[type=range] { flex: 1; accent-color: var(--s1); }
+.slider .when { min-width: 110px; font-variant-numeric: tabular-nums; color: var(--ink); }
+.play { width: 32px; padding: 3px 0; }
 .map-wrap { position: relative; }
 canvas#map { width: 100%; display: block; border-radius: 4px; cursor: crosshair; touch-action: manipulation; }
-.legend { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
-.legend .bar { height: 10px; flex: 0 1 240px; border-radius: 2px; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 8px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.legend .bar { height: 10px; flex: 0 1 200px; min-width: 120px; border-radius: 2px; }
 .legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.legend .what { flex-basis: 100%; color: var(--ink); }
 .tooltip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   box-shadow: 0 2px 8px rgba(0,0,0,0.15); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
 .tooltip .row { display: flex; align-items: center; gap: 6px; }
@@ -92,6 +103,28 @@ code { font-size: 12px; }
         <label>Colour by <select id="stat"></select></label>
         <label><input type="checkbox" id="nodes" checked> ERA5 grid nodes</label>
       </div>
+      <div class="controls" id="time-controls">
+        <div class="seg" role="group" aria-label="Time">
+          <button type="button" id="mode-period" aria-pressed="true">Period</button>
+          <button type="button" id="mode-date" aria-pressed="false">By date</button>
+          <button type="button" id="mode-hour" aria-pressed="false">Hour of day</button>
+        </div>
+      </div>
+      <div class="controls" id="date-controls" hidden>
+        <div class="slider">
+          <button type="button" class="play" id="date-play" aria-label="Play">▶</button>
+          <input type="range" id="frame" min="0" value="0" aria-label="Date">
+          <span class="when" id="frame-label"></span>
+        </div>
+      </div>
+      <div class="controls" id="hour-controls" hidden>
+        <select id="dmonth" aria-label="Month"></select>
+        <div class="slider">
+          <button type="button" class="play" id="hour-play" aria-label="Play">▶</button>
+          <input type="range" id="dhour" min="0" value="0" aria-label="Hour of the day">
+          <span class="when" id="hour-label"></span>
+        </div>
+      </div>
       <div class="map-wrap"><canvas id="map" role="img" aria-label="Map of the points of the project"></canvas><div class="tooltip" id="maptip"></div></div>
       <div class="legend" id="legend"></div>
       <p class="note" id="map-note"></p>
@@ -102,7 +135,7 @@ code { font-size: 12px; }
       <div class="legend-series" id="series-legend"></div>
       <div id="charts"></div>
       <p class="note" id="series-note"></p>
-      <div class="controls" style="margin-top:8px"><button id="csv" type="button">Download the series of this point (csv)</button></div>
+      <div class="controls" style="margin-top:8px"><button id="csv" type="button">Download what the charts show (csv)</button></div>
     </section>
   </div>
   <section id="points-section">
@@ -125,6 +158,8 @@ code { font-size: 12px; }
 const D = JSON.parse(document.getElementById('data').textContent);
 const $ = id => document.getElementById(id);
 const NS = 'http://www.w3.org/2000/svg';
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+                     'November', 'December'];
 
 function el(tag, props, text) {
   const e = document.createElement(tag);
@@ -164,12 +199,12 @@ function niceTicks(lo, hi, n) {
   const ticks = [];
   for (let t = lo; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
   const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step / Math.pow(10, Math.floor(Math.log10(step))) === 2.5 ? 1 : 0));
-  return { ticks, digits, lo: Math.min(lo, ticks[0]), hi: Math.max(hi, ticks[ticks.length - 1]) };
+  return { ticks, digits, lo, hi };
 }
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 // sequential ramp: one hue (blue), light to dark
 const RAMP = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd',
-              '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
-const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+              '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'].map(hex);
 // diverging: blue (below 0) and red (above 0) arms meeting at a neutral gray
 const DIVERGING = ['#0e3d7e', '#1757ac', '#257de0', '#6aabf1', '#b6d5f8', '#e4e4e4', '#f6c2bf', '#f28c87', '#ec4647',
                    '#c22f31', '#8f1f21'].map(hex);
@@ -183,6 +218,7 @@ function classLabel(s, v) {
   const lab = (s.classes || {})[String(v)];
   return lab ? `${lab} (${v})` : String(v);
 }
+const P = D.project, PTS = D.points, N = PTS ? PTS.name.length : 0;
 // a categorical layer: its three most extensive classes take the first three series colours, the others are grey
 // (three is as many hues as stay distinct for every reader on a map)
 function categoricalScale(s) {
@@ -194,33 +230,60 @@ function categoricalScale(s) {
   if (Object.keys(weight).length > top.length) items.push(['other classes', other]);
   return { categorical: true, items, color: x => { const k = top.indexOf(x); return k >= 0 ? colors[k] : other; } };
 }
-// colour scale of a map statistic: temperatures diverge around 0 C, the others are sequential from their minimum
+// a colour scale over [lo, hi]: temperatures blue below 0 C and red above (one arm if all on one side), the others
+// sequential; clamped says that the ends gather the values beyond them
+function rangeScale(lo, hi, unit, clamped) {
+  if (unit === '°C' && hi > lo) {
+    if (lo < 0 && hi > 0) {
+      const m = Math.max(-lo, hi);
+      return { lo, hi, ramp: DIVERGING, color: x => interp(DIVERGING, (x + m) / (2 * m)), from: -m, to: m, clamped };
+    }
+    const arm = hi <= 0 ? DIVERGING.slice(0, 6) : DIVERGING.slice(5);
+    return { lo, hi, ramp: arm, color: x => interp(arm, (x - lo) / (hi - lo)), from: lo, to: hi, clamped };
+  }
+  return { lo, hi, ramp: RAMP, color: x => interp(RAMP, hi > lo ? (x - lo) / (hi - lo) : 0.5), from: lo, to: hi, clamped };
+}
 function scaleOf(s) {
   if (s && s.kind === 'categorical') return categoricalScale(s);
   const v = s ? s.values.filter(x => x !== null) : [];
-  let lo = v.length ? Math.min(...v) : 0, hi = v.length ? Math.max(...v) : 1;
-  if (s && s.unit === '°C') {
-    // across 0 C: both arms, symmetric. All below (above) 0 C: the blue (red) arm alone, darker away from 0 C
-    if (lo < 0 && hi > 0) {
-      const m = Math.max(-lo, hi);
-      return { lo, hi, ramp: DIVERGING, color: x => interp(DIVERGING, (x + m) / (2 * m)), from: -m, to: m };
-    }
-    const arm = hi <= 0 ? DIVERGING.slice(0, 6) : DIVERGING.slice(5);
-    return { lo, hi, ramp: arm, color: x => interp(arm, hi > lo ? (x - lo) / (hi - lo) : 0.5), from: lo, to: hi };
-  }
-  return { lo, hi, ramp: RAMP, color: x => interp(RAMP, hi > lo ? (x - lo) / (hi - lo) : 0.5), from: lo, to: hi };
+  return rangeScale(v.length ? Math.min(...v) : 0, v.length ? Math.max(...v) : 1, s ? s.unit : '', false);
+}
+// one scale for all the maps of a variable over time (dates, or hours), so that their colours compare: the 1st to
+// 99th percentiles of its values, from 0 for the quantities that cannot be negative
+const SCALES = {};
+function fixedScale(kind, v) {
+  const key = `${kind}:${v.key}`;
+  if (SCALES[key]) return SCALES[key];
+  const step = Math.max(1, Math.floor(v.values.length / 200000)), sample = [];
+  for (let i = 0; i < v.values.length; i += step) if (!Number.isNaN(v.values[i])) sample.push(v.values[i]);
+  sample.sort((a, b) => a - b);
+  const q = f => sample.length ? sample[Math.min(sample.length - 1, Math.floor(f * (sample.length - 1)))] : 0;
+  let lo = q(0.01), hi = q(0.99);
+  if (sample.length && sample[0] >= 0 && ['tp', 'snowfall', 'rainfall', 'SW'].includes(v.key)) lo = 0;
+  return (SCALES[key] = rangeScale(lo, hi, v.unit, true));
 }
 
 // ------------------------------------------------------------------------------------------------ header and tiles
-const P = D.project, PTS = D.points, N = PTS ? PTS.name.length : 0;
 $('title').textContent = P.name;
 $('subtitle').textContent = [P.description, `${P.start} to ${P.end}`, P.outputs].filter(Boolean).join(' · ');
+function decodeBlock(b) {
+  if (!b) return null;
+  const vars = {};
+  for (const v of b.vars) vars[v.key] = { ...v, values: dequantize(v), domain: Float64Array.from(v.domain, x => x === null ? NaN : x) };
+  const out = { ...b, vars, order: b.vars.map(v => v.key) };
+  if (b.times) { out.nt = b.times.length; out.dates = b.times.map(t => new Date(t + 'T00:00:00Z')); }
+  return out;
+}
+const FR = decodeBlock(D.frames), SE = decodeBlock(D.series), DI = decodeBlock(D.diurnal);
+const SE_ROW = new Int32Array(N).fill(-1);
+if (SE) SE.points.forEach((p, r) => { SE_ROW[p] = r; });
+const VAR_KEYS = (FR || SE || DI || { order: [] }).order;
 const made = (D.status.find(r => r.step === 'downscaling') || D.status.find(r => r.made_with) || {}).made_with;
 const tiles = [
   ['Points', N ? `${N.toLocaleString('en-US')} ${['toposub', 'cluster', 'clusters'].includes(P.method) ? 'clusters' : P.method === 'grid' ? 'DEM cells' : 'points'}` : 'none yet'],
   ['Period', `${P.start} to ${P.end}`],
   ['ERA5 time step', P.timestep || '–'],
-  ['Variables downscaled', D.series ? D.series.vars.map(v => v.key).join(', ') : 'none yet'],
+  ['Variables downscaled', VAR_KEYS.length ? VAR_KEYS.join(', ') : 'none yet'],
   ['ERA5 grid nodes around the domain', D.era5 ? String(D.era5.x.length) : '–'],
   ['Made with', made || `TopoPyScale ${D.version}`],
 ];
@@ -228,21 +291,55 @@ for (const [k, v] of tiles) { const t = el('div', { class: 'tile' }); t.append(e
 $('footer').textContent = `Written ${D.generated} by TopoPyScale ${D.version} (mp.report() or topopyscale report). ` +
   `Make the outputs again: topopyscale run ${P.outputs.replace(/\/$/, '')}/reproduce.yml`;
 
-// ------------------------------------------------------------------------------------------------ data
-const SERIES = D.series ? D.series.vars.map(v => ({ ...v, values: dequantize(v) })) : [];
-const ROW = new Int32Array(N).fill(-1);
-if (D.series) D.series.points.forEach((p, r) => { ROW[p] = r; });
-const NT = D.series ? D.series.times.length : 0;
+// ------------------------------------------------------------------------------------------------ state
 const STATS = D.stats || [];
-let selected = -1, statIndex = 0;
+let selected = -1, statIndex = 0, mode = 'period', frame = 0, dmonth = 0, dhour = 0, timer = null;
+let CHARTS = [], CSV = null;     // the charts of the point shown, and their data
 if (N) {
   if (PTS.area) { let best = -1; PTS.area.forEach((a, i) => { if (a !== null && a > best) { best = a; selected = i; } }); }
-  if (selected < 0) selected = D.series ? D.series.points[0] : 0;
+  if (selected < 0) selected = 0;
+}
+if (DI) {
+  dhour = Math.max(0, DI.hours.findIndex(h => h >= 12));
+  DI.months.forEach((m, i) => $('dmonth').append(el('option', { value: i }, m ? MONTH_NAMES[m - 1] : 'all months')));
+  if (!DI.by_month) $('dmonth').hidden = true;
+  $('dhour').max = DI.hours.length - 1;
+}
+if (FR) $('frame').max = FR.nt - 1;
+const AGG_WORD = { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' };
+function timeVar(kind) {
+  const s = STATS[statIndex];
+  if (!s || !s.time) return null;
+  const b = kind === 'date' ? FR : DI;
+  return b && b.vars[s.key] ? b.vars[s.key] : null;
+}
+function hh(i) { return `${String(DI.hours[i]).padStart(2, '0')}:00 UTC`; }
+function periodText(b, i) {
+  const t = b.times[i];
+  return b.agg === 'day' ? t : b.agg === 'month' ? t.slice(0, 7) : b.agg === 'year' ? t.slice(0, 4) : `week from ${t}`;
+}
+function monthText() { const m = DI.months[dmonth]; return m ? MONTH_NAMES[m - 1] : 'the period'; }
+// what the map shows now: values per point, title, scale
+function current() {
+  const s = STATS[statIndex];
+  if (!s) return null;
+  if (mode === 'date' && timeVar('date')) {
+    const v = timeVar('date'), nt = FR.nt;
+    return { s, unit: v.unit, value: p => v.values[p * nt + frame], scale: fixedScale('date', v),
+             title: `${v.label}, ${AGG_WORD[FR.agg]} ${v.how === 'sum' ? 'total' : 'mean'}`, when: periodText(FR, frame) };
+  }
+  if (mode === 'hour' && timeVar('hour')) {
+    const v = timeVar('hour'), nc = DI.hours.length * DI.months.length, k = dmonth * DI.hours.length + dhour;
+    return { s, unit: v.unit, value: p => v.values[p * nc + k], scale: fixedScale('hour', v),
+             title: `${v.label}, mean at ${hh(dhour)}${v.how === 'sum' ? ` (per ${DI.step_hours} h step)` : ''}`,
+             when: `${hh(dhour)}, ${monthText()}` };
+  }
+  return { s, unit: s.unit, value: p => s.values[p], scale: scaleOf(s), title: s.label, when: '' };
 }
 
 // ------------------------------------------------------------------------------------------------ map
 const M = D.map;
-let shadeImg = null, base = null, labels = null, shade = null;
+let shadeImg = null, labels = null, shade = null;
 if (!M) {
   $('map-section').querySelector('.map-wrap').replaceWith(el('p', { class: 'note' }, 'No DEM parameters yet (outputs/ds_param.nc): run the dem_param step.'));
   $('stat').disabled = true;
@@ -260,8 +357,6 @@ if (!M) {
   const first = STATS.findIndex(s => s.key === 't');
   statIndex = first >= 0 ? first : 0;
   $('stat').value = statIndex;
-  $('stat').addEventListener('change', e => { statIndex = +e.target.value; paintBase(); drawMap(); renderTable(); });
-  $('nodes').addEventListener('change', drawMap);
   if (!D.era5) $('nodes').parentElement.style.display = 'none';
   $('map-note').textContent = (labels
     ? 'Each cell takes the colour of its cluster, shaded by the relief. Click a cluster for its series.'
@@ -273,28 +368,34 @@ if (!M) {
       (outside ? `; ${outside} of them, farther than the DEM is large, are off the map.` : '.');
   }
 }
+if (!FR && !DI) $('time-controls').hidden = true;
 function paintBase() {
+  const cur = current(), sc = cur ? cur.scale : null;
+  // the colour of each point, then of each cell (that of its cluster), darkened by the hillshade
+  const col = new Float32Array(Math.max(1, N) * 3).fill(205);
+  if (cur) for (let p = 0; p < N; p++) {
+    const v = cur.value(p);
+    if (v !== null && v !== undefined && !Number.isNaN(v)) { const c = sc.color(v); col[3 * p] = c[0]; col[3 * p + 1] = c[1]; col[3 * p + 2] = c[2]; }
+  }
   const ctx = shadeImg.getContext('2d'), img = ctx.createImageData(M.width, M.height), d = img.data;
-  const s = STATS[statIndex], sc = scaleOf(s);
   for (let i = 0; i < shade.length; i++) {
-    const relief = 0.55 + 0.45 * shade[i] / 255;      // the colour of a cell is darkened by its hillshade
-    let c = [205, 205, 205];
-    if (labels && s) {
-      const p = labels[i], v = p >= 0 ? s.values[p] : null;
-      if (v !== null && v !== undefined) c = sc.color(v);
-    }
-    d[4 * i] = c[0] * relief; d[4 * i + 1] = c[1] * relief; d[4 * i + 2] = c[2] * relief; d[4 * i + 3] = 255;
+    const relief = 0.55 + 0.45 * shade[i] / 255, p = labels ? labels[i] : -1;
+    const r = p >= 0 ? col[3 * p] : 205, g = p >= 0 ? col[3 * p + 1] : 205, b = p >= 0 ? col[3 * p + 2] : 205;
+    d[4 * i] = r * relief; d[4 * i + 1] = g * relief; d[4 * i + 2] = b * relief; d[4 * i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
   const lg = $('legend'); lg.textContent = '';
-  if (s && sc.categorical) {
-    lg.append(el('span', null, `${s.key}:`));
+  if (!cur) return;
+  const s = cur.s;
+  lg.append(el('span', { class: 'what' }, (cur.unit ? `${cur.title} (${cur.unit})` : cur.title) + (cur.when ? ` · ${cur.when}` : '')));
+  if (sc.categorical) {
     for (const [label, c] of sc.items) { const it = el('span'), sw = el('span', { class: 'swatch' }); sw.style.background = `rgb(${c.join(',')})`; it.append(sw, document.createTextNode(label)); lg.append(it); }
-  } else if (s) {
+  } else {
     const bar = el('div', { class: 'bar' });
     bar.style.background = `linear-gradient(to right, ${sc.ramp.map(c => `rgb(${c.join(',')})`).join(',')})`;
-    lg.append(el('span', null, fmt(sc.from)), bar, el('span', null, fmt(sc.to)),
-      el('span', null, (s.unit ? `${s.label} (${s.unit})` : s.label) + (sc.from !== sc.lo || sc.to !== sc.hi ? `: ${fmt(sc.lo)} to ${fmt(sc.hi)}` : '')));
+    lg.append(el('span', null, (sc.clamped ? '≤ ' : '') + fmt(sc.from)), bar, el('span', null, (sc.clamped ? '≥ ' : '') + fmt(sc.to)));
+    if (!sc.clamped && (sc.from !== sc.lo || sc.to !== sc.hi)) lg.append(el('span', null, `values ${fmt(sc.lo)} to ${fmt(sc.hi)}`));
+    if (sc.clamped) lg.append(el('span', null, mode === 'date' ? 'same scale for every date' : 'same scale for every hour'));
   }
 }
 let view = null;   // canvas transform: x, y (DEM coordinates) to pixels
@@ -320,11 +421,10 @@ function drawMap() {
     });
   }
   if (N && !labels) {
-    const s = STATS[statIndex], sc = scaleOf(s);
-    const r = N > 2000 ? 2 : 4;
+    const cur = current(), r = N > 2000 ? 2 : 4;
     PTS.x.forEach((x, i) => {
-      const v = s ? s.values[i] : null;
-      ctx.fillStyle = v === null ? css('--neutral') : `rgb(${sc.color(v).join(',')})`;
+      const v = cur ? cur.value(i) : null;
+      ctx.fillStyle = v === null || v === undefined || Number.isNaN(v) ? css('--neutral') : `rgb(${cur.scale.color(v).join(',')})`;
       ctx.beginPath(); ctx.arc(view.px(x), view.py(PTS.y[i]), r, 0, 2 * Math.PI); ctx.fill();
       if (r > 2) { ctx.strokeStyle = css('--halo'); ctx.lineWidth = 1; ctx.stroke(); }
     });
@@ -360,18 +460,19 @@ if (M) {
   $('map').addEventListener('mousemove', ev => {
     const p = pointAt(ev), node = nodeAt(ev);
     if (p < 0 && node < 0) { tip.style.display = 'none'; return; }
-    const s = STATS[statIndex];
+    const cur = current();
     tip.textContent = '';
     if (node >= 0) tip.append(el('div', null, `ERA5 grid node ${fmt(D.era5.lat[node], 2)}° N, ${fmt(D.era5.lon[node], 2)}° E`));
     if (p >= 0) {
-    tip.append(el('div', null, `Point ${PTS.name[p]}`));
-    if (s) {
-      const r = el('div', { class: 'row' });
-      const text = s.kind === 'categorical' ? classLabel(s, s.values[p]) + (s.share && s.share[p] !== null ? `, ${fmt(s.share[p], 0)}% of the cluster` : '')
-        : `${fmt(s.values[p])}${s.unit ? ' ' + s.unit : ''}`;
-      r.append(el('strong', null, text), el('span', null, s.kind === 'categorical' ? s.key : s.label)); tip.append(r);
-    }
-    tip.append(el('div', null, `${fmt(PTS.elevation[p], 0)} m${PTS.area ? ` · ${fmt(PTS.area[p], 2)}% of the area` : ''}`));
+      tip.append(el('div', null, `Point ${PTS.name[p]}`));
+      if (cur) {
+        const s = cur.s, r = el('div', { class: 'row' }), v = cur.value(p);
+        const text = mode === 'period' && s.kind === 'categorical'
+          ? classLabel(s, v) + (s.share && s.share[p] !== null ? `, ${fmt(s.share[p], 0)}% of the cluster` : '')
+          : `${fmt(v)}${cur.unit ? ' ' + cur.unit : ''}`;
+        r.append(el('strong', null, text), el('span', null, cur.when || (s.kind === 'categorical' ? s.key : s.label))); tip.append(r);
+      }
+      tip.append(el('div', null, `${fmt(PTS.elevation[p], 0)} m${PTS.area ? ` · ${fmt(PTS.area[p], 2)}% of the area` : ''}`));
     }
     const rect = $('map').getBoundingClientRect();
     tip.style.display = 'block';
@@ -382,22 +483,67 @@ if (M) {
   $('map').addEventListener('click', ev => { const p = pointAt(ev); if (p >= 0) select(p); });
 }
 
-// ------------------------------------------------------------------------------------------------ series of a point
-function seriesOf(v, row) {
-  const out = new Float64Array(NT);
-  for (let t = 0; t < NT; t++) out[t] = row >= 0 ? v.values[row * NT + t] : NaN;
-  return out;
+// ------------------------------------------------------------------------------------------------ time controls
+function stop() { if (timer) { clearInterval(timer); timer = null; } $('date-play').textContent = '▶'; $('hour-play').textContent = '▶'; }
+function setMode(m) {
+  if (m === 'date' && !timeVar('date')) m = 'period';
+  if (m === 'hour' && !timeVar('hour')) m = 'period';
+  if (m !== mode) stop();
+  mode = m;
+  for (const k of ['period', 'date', 'hour']) $(`mode-${k}`).setAttribute('aria-pressed', String(k === mode));
+  $('mode-date').disabled = !timeVar('date'); $('mode-hour').disabled = !timeVar('hour');
+  const why = 'available for the downscaled variables';
+  $('mode-date').title = timeVar('date') ? 'the map on each date' : why;
+  $('mode-hour').title = timeVar('hour') ? 'the mean at each hour of the day' : why;
+  $('date-controls').hidden = mode !== 'date'; $('hour-controls').hidden = mode !== 'hour';
+  refresh(true);
 }
+function setFrame(i) {
+  frame = Math.max(0, Math.min(FR.nt - 1, i)); $('frame').value = frame; $('frame-label').textContent = periodText(FR, frame);
+  refresh(false);
+}
+function setHour(i, m) {
+  if (m !== undefined) { dmonth = m; $('dmonth').value = m; }
+  dhour = (i + DI.hours.length) % DI.hours.length; $('dhour').value = dhour; $('hour-label').textContent = hh(dhour);
+  refresh(mode === 'hour' && m !== undefined);
+}
+function refresh(charts) {
+  if (M) { paintBase(); drawMap(); }
+  if (charts) renderPoint(); else for (const c of CHARTS) c.setMarker(markerIndex(c));
+}
+['period', 'date', 'hour'].forEach(k => $(`mode-${k}`).addEventListener('click', () => setMode(k)));
+$('stat').addEventListener('change', e => { statIndex = +e.target.value; setMode(mode); renderTable(); });
+$('nodes').addEventListener('change', drawMap);
+if (FR) {
+  $('frame').addEventListener('input', e => setFrame(+e.target.value));
+  $('date-play').addEventListener('click', () => {
+    if (timer) return stop();
+    if (frame >= FR.nt - 1) setFrame(0);
+    $('date-play').textContent = '❚❚';
+    timer = setInterval(() => { if (frame >= FR.nt - 1) stop(); else setFrame(frame + 1); }, 200);
+  });
+  setFrame(0);
+}
+if (DI) {
+  $('dhour').addEventListener('input', e => setHour(+e.target.value));
+  $('dmonth').addEventListener('change', e => setHour(dhour, +e.target.value));
+  $('hour-play').addEventListener('click', () => {
+    if (timer) return stop();
+    $('hour-play').textContent = '❚❚';
+    timer = setInterval(() => setHour(dhour + 1), 350);
+  });
+  setHour(dhour, 0);
+}
+
+// ------------------------------------------------------------------------------------------------ charts of a point
 function cumulative(a) {
   const out = new Float64Array(a.length); let s = 0, any = false;
-  for (let t = 0; t < a.length; t++) { if (!Number.isNaN(a[t]) && a[t] !== null) { s += a[t]; any = true; } out[t] = any ? s : NaN; }
+  for (let t = 0; t < a.length; t++) { if (!Number.isNaN(a[t])) { s += a[t]; any = true; } out[t] = any ? s : NaN; }
   return out;
 }
-const TIMES = D.series ? D.series.times.map(t => new Date(t + 'T00:00:00Z')) : [];
-const AGG = D.series ? D.series.agg : 'day';
 const MEAN_LABEL = PTS && PTS.weighted ? 'Domain mean (clusters weighted by area)' : 'Mean of the points';
-function dateTicks(w) {
-  const t0 = TIMES[0], t1 = TIMES[TIMES.length - 1], months = (t1 - t0) / 2.63e9, ticks = [];
+function dateTicks(dates, w) {
+  const t0 = dates[0], t1 = dates[dates.length - 1], months = (t1 - t0) / 2.63e9, ticks = [];
   const step = months <= 14 ? 1 : months <= 40 ? 3 : months <= 120 ? 12 : 24;
   const d = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth() + (t0.getUTCDate() > 1 ? 1 : 0), 1));
   while (d <= t1) {
@@ -406,75 +552,85 @@ function dateTicks(w) {
   }
   const maxTicks = Math.max(2, Math.floor(w / 60));
   const keep = ticks.filter((_, i) => i % Math.ceil(ticks.length / maxTicks) === 0);
-  return keep.map(d => ({ d, label: step >= 12 ? String(d.getUTCFullYear()) :
+  return keep.map(d => ({ x: d.getTime(), label: step >= 12 ? String(d.getUTCFullYear()) :
     d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + (d.getUTCMonth() === 0 || d === keep[0] ? ' ' + d.getUTCFullYear() : '') }));
 }
-function chart(container, v, pointName) {
-  const row = ROW[selected], cum = v.how === 'sum';
-  let a = seriesOf(v, row), b = Float64Array.from(v.domain, x => x === null ? NaN : x);
-  if (cum) { a = cumulative(a); b = cumulative(b); }
+// a chart of the point (a) against the domain mean (b), at positions xs; marker: index of the date or hour the map
+// shows; pick(i): what a click at index i does
+function chart(container, spec) {
   const fig = el('figure', { class: 'chart', style: 'margin:0' });
-  const title = `${v.label} (${v.unit}), ${cum ? 'cumulative' : { day: 'daily', week: 'weekly', month: 'monthly' }[AGG] + ' mean'}`;
-  fig.append(el('figcaption', { class: 'title' }, title));
+  fig.append(el('figcaption', { class: 'title' }, spec.title));
   container.append(fig);
-  const W = Math.max(280, container.clientWidth), H = 150, m = { l: 46, r: 54, t: 8, b: 22 };
-  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': `${title}: point ${pointName} and ${MEAN_LABEL}` });
+  const W = Math.max(280, container.clientWidth), H = 140, m = { l: 46, r: 54, t: 8, b: 22 }, n = spec.a.length;
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': spec.title });
   fig.append(s);
-  const vals = [...a, ...b].filter(x => !Number.isNaN(x));
-  if (!vals.length) { fig.append(el('p', { class: 'note' }, 'No values.')); return; }
+  const vals = [...spec.a, ...spec.b].filter(x => !Number.isNaN(x));
+  const handle = { spec, setMarker: () => {} };
+  if (!vals.length) { fig.append(el('p', { class: 'note' }, 'No values.')); return handle; }
   const yt = niceTicks(Math.min(...vals), Math.max(...vals), 4);
-  const x = t => m.l + (NT > 1 ? t / (NT - 1) : 0.5) * (W - m.l - m.r);
+  const x0 = spec.xs[0], span = (spec.xs[n - 1] - x0) || 1;
+  const xp = xv => m.l + (n > 1 ? (xv - x0) / span : 0.5) * (W - m.l - m.r), x = t => xp(spec.xs[t]);
   const y = val => m.t + (yt.hi - val) / (yt.hi - yt.lo) * (H - m.t - m.b);
   for (const t of yt.ticks) {
     s.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: css('--grid'), 'stroke-width': 1 }));
     const lab = svg('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }); lab.textContent = fmt(t, yt.digits); s.append(lab);
   }
   s.append(svg('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css('--axis'), 'stroke-width': 1 }));
-  const t0 = TIMES[0].getTime(), span = (TIMES[NT - 1].getTime() - t0) || 1;
-  for (const tk of dateTicks(W - m.l - m.r)) {
-    const u = m.l + (tk.d.getTime() - t0) / span * (W - m.l - m.r);
+  for (const tk of spec.ticks(W - m.l - m.r)) {
+    const u = xp(tk.x);
     s.append(svg('line', { x1: u, x2: u, y1: H - m.b, y2: H - m.b + 4, stroke: css('--axis') }));
     const lab = svg('text', { x: u, y: H - 6, 'text-anchor': 'middle' }); lab.textContent = tk.label; s.append(lab);
   }
   function path(arr) {
     let dd = '', pen = false;
-    for (let t = 0; t < NT; t++) {
+    for (let t = 0; t < n; t++) {
       if (Number.isNaN(arr[t])) { pen = false; continue; }
       dd += `${pen ? 'L' : 'M'}${x(t).toFixed(1)},${y(arr[t]).toFixed(1)}`; pen = true;
     }
     return dd;
   }
-  s.append(svg('path', { d: path(b), fill: 'none', stroke: css('--s2'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
-  s.append(svg('path', { d: path(a), fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  const marker = svg('line', { y1: m.t, y2: H - m.b, stroke: css('--ink'), 'stroke-width': 1.5, 'stroke-dasharray': '3 3', visibility: 'hidden' });
+  s.append(marker);
+  s.append(svg('path', { d: path(spec.b), fill: 'none', stroke: css('--s2'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  s.append(svg('path', { d: path(spec.a), fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
   // direct labels at the line ends
-  const last = arr => { for (let t = NT - 1; t >= 0; t--) if (!Number.isNaN(arr[t])) return t; return -1; };
-  const ends = [[a, 'point'], [b, 'mean']].map(([arr, txt]) => { const t = last(arr); return t < 0 ? null : { t, yy: y(arr[t]), txt }; }).filter(Boolean);
+  const last = arr => { for (let t = n - 1; t >= 0; t--) if (!Number.isNaN(arr[t])) return t; return -1; };
+  const ends = [[spec.a, 'point'], [spec.b, 'mean']].map(([arr, txt]) => { const t = last(arr); return t < 0 ? null : { yy: y(arr[t]), txt }; }).filter(Boolean);
   if (ends.length === 2 && Math.abs(ends[0].yy - ends[1].yy) < 12) {
     const up = ends[0].yy <= ends[1].yy ? 0 : 1; ends[up].yy -= 6; ends[1 - up].yy += 6;
   }
   for (const e of ends) { const lab = svg('text', { x: W - m.r + 6, y: e.yy + 4 }); lab.textContent = e.txt; s.append(lab); }
-  // crosshair and tooltip
+  handle.setMarker = i => {
+    if (i === null || i === undefined || i < 0) { marker.setAttribute('visibility', 'hidden'); return; }
+    marker.setAttribute('x1', x(i)); marker.setAttribute('x2', x(i)); marker.setAttribute('visibility', 'visible');
+  };
+  // crosshair, tooltip, and a click moves the map to the date or hour
   const cross = svg('line', { y1: m.t, y2: H - m.b, stroke: css('--ink2'), 'stroke-width': 1, visibility: 'hidden' });
   const dotA = svg('circle', { r: 4, fill: css('--s1'), stroke: css('--halo'), 'stroke-width': 2, visibility: 'hidden' });
   const dotB = svg('circle', { r: 4, fill: css('--s2'), stroke: css('--halo'), 'stroke-width': 2, visibility: 'hidden' });
   s.append(cross, dotB, dotA);
-  const hit = svg('rect', { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: 'transparent' });
+  const hit = svg('rect', { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: 'transparent', style: spec.pick ? 'cursor:pointer' : '' });
   s.append(hit);
   const tip = el('div', { class: 'tooltip' }); fig.append(tip);
+  const index = ev => {
+    const r = s.getBoundingClientRect(), xv = x0 + ((ev.clientX - r.left) * W / r.width - m.l) / (W - m.l - m.r) * span;
+    let best = 0; for (let t = 1; t < n; t++) if (Math.abs(spec.xs[t] - xv) < Math.abs(spec.xs[best] - xv)) best = t;
+    return best;
+  };
   hit.addEventListener('mousemove', ev => {
-    const r = s.getBoundingClientRect(), u = (ev.clientX - r.left) * W / r.width;
-    const t = Math.max(0, Math.min(NT - 1, Math.round((u - m.l) / (W - m.l - m.r) * (NT - 1))));
+    const r = s.getBoundingClientRect(), t = index(ev);
     cross.setAttribute('x1', x(t)); cross.setAttribute('x2', x(t)); cross.setAttribute('visibility', 'visible');
-    for (const [dot, arr] of [[dotA, a], [dotB, b]]) {
+    for (const [dot, arr] of [[dotA, spec.a], [dotB, spec.b]]) {
       if (Number.isNaN(arr[t])) dot.setAttribute('visibility', 'hidden');
       else { dot.setAttribute('cx', x(t)); dot.setAttribute('cy', y(arr[t])); dot.setAttribute('visibility', 'visible'); }
     }
     tip.textContent = '';
-    tip.append(el('div', null, (AGG === 'day' ? '' : { week: 'Week from ', month: 'Month from ' }[AGG]) + D.series.times[t]));
-    for (const [arr, color, name] of [[a, '--s1', `Point ${pointName}`], [b, '--s2', MEAN_LABEL]]) {
+    tip.append(el('div', null, spec.label(t)));
+    for (const [arr, color, name] of [[spec.a, '--s1', `Point ${PTS.name[selected]}`], [spec.b, '--s2', MEAN_LABEL]]) {
       const rr = el('div', { class: 'row' }), k = el('span', { class: 'key' }); k.style.background = css(color);
-      rr.append(k, el('strong', null, `${fmt(arr[t])} ${v.unit}`), el('span', null, name)); tip.append(rr);
+      rr.append(k, el('strong', null, `${fmt(arr[t])} ${spec.unit}`), el('span', null, name)); tip.append(rr);
     }
+    if (spec.pick) tip.append(el('div', null, spec.pickHint));
     tip.style.display = 'block';
     const px = x(t) * r.width / W;
     tip.style.left = (px + tip.offsetWidth + 16 > r.width ? px - tip.offsetWidth - 12 : px + 12) + 'px';
@@ -484,9 +640,21 @@ function chart(container, v, pointName) {
     tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden');
     dotA.setAttribute('visibility', 'hidden'); dotB.setAttribute('visibility', 'hidden');
   });
+  if (spec.pick) hit.addEventListener('click', ev => spec.pick(index(ev)));
+  return handle;
+}
+function statOf(key) { return STATS.findIndex(s => s.key === key && s.time); }
+function markerIndex(c) {
+  const sp = c.spec;
+  if (sp.kind === 'hour') return mode === 'hour' ? dhour : null;
+  if (mode !== 'date' || !FR) return null;
+  // the period of the chart holding the date of the map
+  const t = FR.dates[frame].getTime();
+  let best = -1; for (let i = 0; i < sp.xs.length; i++) if (sp.xs[i] <= t) best = i;
+  return best;
 }
 function renderPoint() {
-  const charts = $('charts'); charts.textContent = '';
+  const charts = $('charts'); charts.textContent = ''; CHARTS = []; CSV = null;
   $('series-legend').textContent = ''; $('point-info').textContent = ''; $('series-note').textContent = '';
   if (selected < 0) { $('point-title').textContent = 'Point'; $('csv').style.display = 'none'; return; }
   const name = PTS.name[selected];
@@ -500,23 +668,62 @@ function renderPoint() {
     facts.push([l.key, l.kind === 'categorical' ? classLabel(l, v) + (l.share && l.share[selected] !== null ? `, ${fmt(l.share[selected], 0)}%` : '') : fmt(v), '']);
   }
   for (const [k, v, u] of facts) { const sp = el('span', null, `${k} `); sp.append(el('b', null, v + (u ? ' ' + u : ''))); $('point-info').append(sp); }
-  if (!D.series) { $('series-note').textContent = 'No downscaled series yet (outputs/downscaled/): run the downscaling step.'; $('csv').style.display = 'none'; return; }
+  if (!FR && !SE && !DI) { $('series-note').textContent = 'No downscaled series yet (outputs/downscaled/): run the downscaling step.'; $('csv').style.display = 'none'; return; }
   const a = el('span', null, `Point ${name}`); a.style.setProperty('--c', css('--s1'));
   const b = el('span', null, MEAN_LABEL); b.style.setProperty('--c', css('--s2'));
   $('series-legend').append(a, b);
-  if (ROW[selected] < 0) {
-    $('series-note').textContent = `The series of point ${name} are not in this file: it holds ${D.series.points.length} of ${N} points, spread over the elevations, to stay small. mp.report(points=['${name}']) adds them.`;
+  const rows = [];
+  if (mode === 'hour' && DI) {
+    // the diurnal cycle of the month shown on the map
+    const nh = DI.hours.length, nc = nh * DI.months.length, k0 = dmonth * nh, xs = DI.hours.slice();
+    for (const key of DI.order) {
+      const v = DI.vars[key], pa = new Float64Array(nh), pb = new Float64Array(nh);
+      for (let h = 0; h < nh; h++) { pa[h] = v.values[selected * nc + k0 + h]; pb[h] = v.domain[k0 + h]; }
+      const spec = { kind: 'hour', title: `${v.label} (${v.unit}), mean at each hour, ${monthText()}`, unit: v.unit, a: pa, b: pb, xs,
+        ticks: () => [0, 6, 12, 18].filter(hv => hv >= xs[0] && hv <= xs[nh - 1]).map(hv => ({ x: hv, label: `${String(hv).padStart(2, '0')}h` })),
+        label: t => `${hh(t)}, ${monthText()}`, pickHint: 'Click: the map at this hour',
+        pick: t => { const si = statOf(key); if (si >= 0) { statIndex = si; $('stat').value = si; } mode = 'hour'; setHour(t); setMode('hour'); } };
+      CHARTS.push(chart(charts, spec));
+      rows.push([v.key, v.unit, pa, pb]);
+    }
+    CSV = { head: 'hour_utc', x: xs.map(String), rows };
+    $('series-note').textContent = 'Hours in UTC. Values of the time step ending at the hour (radiation and precipitation over the step).';
+  } else {
+    const useSE = SE && SE_ROW[selected] >= 0, blk = useSE ? SE : FR;
+    if (!blk) {
+      $('series-note').textContent = `The series of point ${name} are not in this file. mp.report(points=['${name}']) adds them.`;
+    } else {
+      const row = useSE ? SE_ROW[selected] : selected, xs = blk.dates.map(d => d.getTime());
+      for (const key of blk.order) {
+        const v = blk.vars[key], cum = v.how === 'sum';
+        let pa = new Float64Array(blk.nt), pb = Float64Array.from(v.domain);
+        for (let t = 0; t < blk.nt; t++) pa[t] = v.values[row * blk.nt + t];
+        if (cum) { pa = cumulative(pa); pb = cumulative(pb); }
+        const spec = { kind: 'date', title: `${v.label} (${v.unit}), ${cum ? 'cumulative' : AGG_WORD[blk.agg] + ' mean'}`, unit: v.unit, a: pa, b: pb, xs,
+          ticks: w => dateTicks(blk.dates, w), label: t => periodText(blk, t), pickHint: FR ? 'Click: the map on this date' : '',
+          pick: FR ? t => {
+            const si = statOf(key); if (si >= 0) { statIndex = si; $('stat').value = si; }
+            let f = 0; for (let i = 0; i < FR.nt; i++) if (FR.dates[i].getTime() <= xs[t]) f = i;
+            mode = 'date'; setFrame(f); setMode('date');
+          } : null };
+        CHARTS.push(chart(charts, spec));
+        rows.push([v.key + (cum ? '_cumulative' : ''), v.unit, pa, pb]);
+      }
+      CSV = { head: 'date', x: blk.times, rows };
+      if (SE && !useSE) $('series-note').textContent = `${AGG_WORD[FR.agg]} series here: the file holds ${AGG_WORD[SE.agg]} series for ${SE.points.length} of ${N} points. mp.report(points=['${name}']) adds this one.`;
+    }
   }
-  $('csv').style.display = ROW[selected] < 0 ? 'none' : '';
-  for (const v of SERIES) chart(charts, v, name);
+  $('csv').style.display = CSV ? '' : 'none';
+  for (const c of CHARTS) c.setMarker(markerIndex(c));
 }
 $('csv').addEventListener('click', () => {
-  const row = ROW[selected]; if (row < 0) return;
-  const head = ['date', ...SERIES.flatMap(v => [`${v.key}_point (${v.unit})`, `${v.key}_mean (${v.unit})`])];
+  if (!CSV) return;
+  const head = [CSV.head, ...CSV.rows.flatMap(([k, u]) => [`${k}_point (${u})`, `${k}_mean (${u})`])];
   const lines = [head.join(',')];
-  for (let t = 0; t < NT; t++) lines.push([D.series.times[t], ...SERIES.flatMap(v => [v.values[row * NT + t], v.domain[t]].map(x => x === null || Number.isNaN(x) ? '' : (+x).toPrecision(6)))].join(','));
+  CSV.x.forEach((xv, t) => lines.push([xv, ...CSV.rows.flatMap(([, , pa, pb]) => [pa[t], pb[t]].map(v => Number.isNaN(v) ? '' : (+v).toPrecision(6)))].join(',')));
   const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
-  const link = el('a', { href: url, download: `${P.name}_${PTS.name[selected]}_${AGG}.csv` }); document.body.append(link); link.click(); link.remove();
+  const link = el('a', { href: url, download: `${P.name}_${PTS.name[selected]}_${mode === 'hour' ? 'diurnal' : 'series'}.csv` });
+  document.body.append(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
 
@@ -603,15 +810,13 @@ else $('config-section').style.display = 'none';
 // ------------------------------------------------------------------------------------------------ selection
 function select(i) {
   selected = i;
-  drawMap(); renderPoint();
-  for (const tr of $('points-table').querySelectorAll('tr.selected')) tr.classList.remove('selected');
-  renderTable();
+  drawMap(); renderPoint(); renderTable();
 }
-if (M) paintBase();
-drawMap(); renderPoint(); renderTable();
+setMode('period');
+renderTable();
 let resizeTimer = null;
 window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawMap(); renderPoint(); }, 150); });
-if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { drawMap(); renderPoint(); });
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { for (const k in SCALES) delete SCALES[k]; refresh(true); });
 </script>
 </body>
 </html>

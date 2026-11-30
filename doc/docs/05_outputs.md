@@ -129,13 +129,18 @@ Geotop is a hydrological model
 `mp.run()` ends by writing `report.html` in the outputs folder: one file holding its data and code, which opens in any browser without a server or a network, so it can be copied from a cluster and opened on a laptop. It shows the outputs that exist, from any step on (`topopyscale run --until sampling` then shows the clusters before the downscaling):
 
 - the project: period, points, ERA5 time step, variables, the TopoPyScale that made the outputs;
-- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, an [extra layer](07_features.md#extra-layers) (the three most extensive classes of a categorical one), or the mean over the period of a downscaled variable (the total for precipitation, the snowfall share with `precip_phase`). With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM;
-- for the point clicked, on the map or in the table: its terrain and its series (daily means up to 3 years, weekly up to 20, monthly beyond; precipitation cumulated), against the domain mean (clusters weighted by their area), with a csv download;
+- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, an [extra layer](07_features.md#extra-layers) (the three most extensive classes of a categorical one), or a downscaled variable. With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM. A downscaled variable is shown three ways:
+    - **Period**: its mean over the period (the total for precipitation, the snowfall share with `precip_phase`);
+    - **By date**: its daily mean (daily total for precipitation) on the date of a slider, with a play button. The colour scale is the same for every date, so that dates compare;
+    - **Hour of day**: its mean at an hour of the day (UTC), month by month: the diurnal cycle, e.g. the shortwave of the slopes facing east in the morning and west in the afternoon;
+- for the point clicked, on the map or in the table: its terrain and its series against the domain mean (clusters weighted by their area), or its diurnal cycle in the *Hour of day* view. A dashed line marks the date or hour of the map, and a click on a chart shows the map of that variable at that date or hour. The csv button downloads what the charts show;
 - the table of the points, sortable; the state of the outputs (`mp.status()`); the physics checks; the exports; and the complete configuration (`reproduce.yml`).
 
 ![The report of the Finse example](img/report_finse.png)
 
-`mp.report()` or `topopyscale report` write it at any time, `outputs.report: False` stops `mp.run()` from writing it. Its size is bounded: the map has at most 700 cells on its longest side, and the series of at most 2.5 million values are embedded (about 7 MB): with more points than that, a subset spread over the elevations, and the points asked for, `mp.report(points=['012', '045'])` or `topopyscale report --points 012 045`. The other points are on the map and in the table. It took 2 s for 1000 clusters over 3 months (1.8 MB), 5 s for 4000 points (5.5 MB).
+`mp.report()` or `topopyscale report` write it at any time, `outputs.report: False` stops `mp.run()` from writing it.
+
+Its size is bounded by `max_values` (3 million values by default, about 8 MB). The series of every point are embedded at the finest step that fits: daily, else weekly, monthly or yearly, the maps over time and the charts following that step. When it is coarser than daily (more than 3 years, or many points), daily series are added for a subset of the points, spread over the elevations, and for the points asked for: `mp.report(points=['012', '045'])` or `topopyscale report --points 012 045`. The diurnal cycle takes at most a third of `max_values`, by month when it fits. For 1000 clusters over 3 months, all daily: 2.7 MB, written in 2 s; for 4000 points, 6.8 MB in 6 s.
 
 ## Supplementary files
 
