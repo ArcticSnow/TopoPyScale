@@ -142,6 +142,11 @@ toposcale:
     lw_consistent: True                   # (optional) longwave from the corrected temperature and humidity. Default True
     allow_partial_window: False           # (optional) accept windows leaving the context DEM. Default False
     diagnostics: False                    # (optional) store t_pl, dT_surf and dTd_surf (also with method none, for the calibration). Default False
+  precip_phase:                           # (optional) split of the precipitation into snowfall and rainfall, stored with tp. Default off
+    method: none                          # none, wet_bulb (wet-bulb temperature, Wang et al. 2019) or air_temperature. Default none
+    t_snow: -0.5                          # (optional) all snow below this temperature [deg C]. Default -0.5
+    t_rain: 2.5                           # (optional) all rain above this temperature [deg C], linear in between. Default 2.5
+    t_air_max: 4                          # (optional) wet_bulb: all rain above this air temperature [deg C]. Default 4
 
 #.....................................................................................................
 outputs:
@@ -252,13 +257,14 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | save_solar_geometry     | False         | no       | True, False     | `compute_solar_geometry()` saves the solar geometry of the points for the project period to `outputs/ds_solar.nc` (and `mp.ds_solar`), for plots and analysis. The downscaling and the physics checks do not need it: they compute the solar geometry of each block of points and time steps. The file holds points × time steps values and can be large. Default False |
 | physics_checks          | True          | no       | True, False, 'warning', 'error' | run physics-consistency checks on the downscaled outputs and write `outputs/physics_checks.csv`. 'warning'/'error' raise when a check fails at that level. Default False. See [Physics Checks](09_physics_checks.md) |
 | surface_effect          | {method: redcapp} | no   | dict            | surface-effect correction of air temperature and dew point: `method` none, redcapp or dreamit, plus `coefficients`, `context_dem`, `dewpoint`, `lw_consistent`, `allow_partial_window`, `diagnostics` (see the example above). Default off. See [Features](07_features.md#surface-effect-correction-of-air-temperature) |
+| precip_phase            | {method: wet_bulb} | no   | dict            | split of `tp` into `snowfall` and `rainfall`, stored with it: `method` none, wet_bulb or air_temperature, plus `t_snow`, `t_rain` and `t_air_max` [°C]. Default off. See [Precipitation](12_variables.md#precipitation) |
 
 ### Outputs
 
 | Field         | Example Value      | Required | Possible Values     | Description |
 |---------------|--------------------|----------|---------------------|-------------|
 | directory     | C:/ERA5/Downscaled | no       | string              | folder of the outputs, relative to the project directory or absolute. Default `outputs` |
-| variables     | all                | no       | all, or a list      | target variables of the project: t, u, v, q, p, tp, precip_lapse_rate, wd, ws, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination (and SW_terrain, t_pl, dT_surf, dTd_surf with their options). Those the exports read are added. Only the ERA5 fields they take are fetched, the sky view factor and the horizons are computed only if they need them, and only they are downscaled and stored in `down.zarr` (see [What each variable takes](12_variables.md#what-each-variable-takes)). An unknown name is a config error |
+| variables     | all                | no       | all, or a list      | target variables of the project: t, u, v, q, p, tp, precip_lapse_rate, wd, ws, w, vp, cse, LW, SW, SW_direct, SW_diffuse, cos_illumination (and snowfall, rainfall, SW_terrain, t_pl, dT_surf, dTd_surf with their options). Those the exports read are added. Only the ERA5 fields they take are fetched, the sky view factor and the horizons are computed only if they need them, and only they are downscaled and stored in `down.zarr` (see [What each variable takes](12_variables.md#what-each-variable-takes)). An unknown name is a config error |
 | exports       | [netcdf, fsm]      | no       | list of names or {name: options} | exports written by `mp.run()` (or `mp.export()`) after the downscaling: netcdf, fsm, fsm2oshd, cryogrid, crocus, surfex, snowmodel, snowpack, geotop, tc, musa. The options are the arguments of the matching `to_*()` method, e.g. `{cryogrid: {precip_partition: continuous}}`. An export is rewritten only if the downscaled store or its options changed, or its files are missing. Default none |
 | **file**      |                    |          |                     | |
 | clean_outputs | True               | no       | True, False         | remove the whole `outputs/` folder when `Topoclass` is created. Not needed to recompute after a change: with `False`, outputs that are up to date are reused and the others recomputed (see [Rerunning a project](02_quickstart.md#rerunning-a-project)). Default False |

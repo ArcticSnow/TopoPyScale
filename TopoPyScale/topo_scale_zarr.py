@@ -109,6 +109,22 @@ def tp_attrs(tstep_h):
             'standard_name': 'precipitation_amount'}
 
 
+def phase_attrs(v, tstep_h, phase):
+    """Attributes of snowfall and rainfall: the unit of tp, and the split that made them."""
+    attrs = tp_attrs(tstep_h)
+    what = {'snowfall': 'Snowfall', 'rainfall': 'Rainfall'}[v]
+    attrs.update(long_name=f'{what} (water equivalent) over the {tstep_h} h time step ending at the time stamp',
+                 standard_name=f'{v}_amount')
+    p = dict(phase or {})
+    temp = 'wet-bulb temperature' if p.get('method') == 'wet_bulb' else 'air temperature'
+    note = (f'tp split on the {temp}: all snow below {p.get("t_snow", -0.5):g} degC, all rain above '
+            f'{p.get("t_rain", 2.5):g} degC, linear in between')
+    if p.get('method') == 'wet_bulb':
+        note += f'; all rain above an air temperature of {p.get("t_air_max", 4.):g} degC'
+    attrs['comment'] = note + ' (toposcale.precip_phase)'
+    return attrs
+
+
 class ClimateDownscaler:
     """
     Downscale an ERA5 zarr store to a list of points.
@@ -163,6 +179,9 @@ class ClimateDownscaler:
             value, or a DataArray (point_name, time), e.g. snow albedo of a snow model. Adds the output SW_terrain
         wind (dict): wind options from wind.setup() (None: pressure-level wind). Blending needs u10 and v10 in the
             ERA5 store
+        precip_phase (dict): split of the precipitation into snowfall and rainfall, stored with tp: 'method'
+            ('wet_bulb' or 'air_temperature'), 't_snow', 't_rain', 't_air_max' [deg C] (toposcale_core.precip_phase).
+            None, or method 'none': no split
     """
 
     def __init__(self,
@@ -196,7 +215,8 @@ class ClimateDownscaler:
                  terrain_albedo=0.,
                  wind=None,
                  times=None,
-                 time_offset=0):
+                 time_offset=0,
+                 precip_phase=None):
 
         store_name = store_name or 'down.zarr'
         if not str(store_name).endswith('.zarr'):
@@ -207,6 +227,11 @@ class ClimateDownscaler:
         if self.direct_diffuse not in DIRECT_DIFFUSE:
             raise ValueError(f'direct_diffuse {direct_diffuse} not supported, use {" or ".join(DIRECT_DIFFUSE)}')
         self.wind = wind
+        phase = dict(precip_phase or {})
+        method = str(phase.pop('method', 'none') or 'none').lower()
+        if method not in ('none',) + core.PHASE_METHODS:
+            raise ValueError(f'precip_phase method {method!r} is not one of none, {", ".join(core.PHASE_METHODS)}')
+        self.phase = None if method == 'none' else dict(phase, method=method)
         # what the variables to store take (variables.py): ERA5 fields, DEM parameters, solar geometry
         albedo = 0. if terrain_albedo is None else terrain_albedo
         self.needs = tv.resolve(
@@ -214,7 +239,8 @@ class ClimateDownscaler:
             diagnostics=surface_effect is not None and bool(surface_effect.get('diagnostics')),
             wind_blend=wind is not None and wind.get('blend') is not None,
             wind_terrain='none' if wind is None else wind.get('terrain', 'none'),
-            direct_diffuse=self.direct_diffuse, terrain_albedo=isinstance(albedo, xr.DataArray) or albedo > 0)
+            direct_diffuse=self.direct_diffuse, terrain_albedo=isinstance(albedo, xr.DataArray) or albedo > 0,
+            precip_phase=method)
         self.plev_vars, self.surf_vars = self.needs.plev, self.needs.surf
         missing = [v for v in self.plev_vars + self.surf_vars if v not in self.ERA]
         if missing:
@@ -404,7 +430,8 @@ class ClimateDownscaler:
                 for v in self.varout}
         ds = xr.Dataset(data, coords=coords)
         for v in self.varout:
-            ds[v].attrs = tp_attrs(self.tstep_h) if v == 'tp' else VAR_ATTRS.get(v, {})
+            ds[v].attrs = tp_attrs(self.tstep_h) if v == 'tp' else \
+                phase_attrs(v, self.tstep_h, self.phase) if v in tv.PHASE else VAR_ATTRS.get(v, {})
         ver = tu.get_versionning()
         ds.attrs = {'title': 'Downscaled timeseries with TopoPyScale',
                     'created with': 'TopoPyScale, see more at https://topopyscale.readthedocs.io',
@@ -550,7 +577,7 @@ class ClimateDownscaler:
                                    self.tstep_h, self.lw_terrain_flag, self.precip_lapse_rate_flag,
                                    self.precip_lapse_rate_max_factor, surface, acc_hours=self.acc_hours,
                                    radiation=self._radiation(p0, p1, t0, t1), wind=self._wind(p0, p1),
-                                   compute=self.needs.compute)
+                                   compute=self.needs.compute, phase=self.phase)
         group = zarr.open_group(str(self.store), mode='r+')
         s0, s1 = self.time_offset + t0, self.time_offset + t1
         for v in self.varout:

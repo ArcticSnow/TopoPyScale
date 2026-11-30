@@ -12,6 +12,7 @@ window.TPS_CONFIG = {
   "Radiation",
   "Wind",
   "Surface effect (inversions, cold-air pools)",
+  "Precipitation phase (snowfall, rainfall)",
   "Downscaling",
   "Files and messages"
  ],
@@ -86,6 +87,10 @@ window.TPS_CONFIG = {
   "toposcale.surface_effect.lw_consistent",
   "toposcale.surface_effect.allow_partial_window",
   "toposcale.surface_effect.diagnostics",
+  "toposcale.precip_phase.method",
+  "toposcale.precip_phase.t_snow",
+  "toposcale.precip_phase.t_rain",
+  "toposcale.precip_phase.t_air_max",
   "outputs.directory",
   "outputs.variables",
   "outputs.exports",
@@ -1115,6 +1120,90 @@ window.TPS_CONFIG = {
    "help": "(optional) store t_pl, dT_surf and dTd_surf (also with method none, for the calibration). Default False"
   },
   {
+   "key": "toposcale.precip_phase.method",
+   "group": "Precipitation phase (snowfall, rainfall)",
+   "essential": false,
+   "default": "none",
+   "types": [
+    "str"
+   ],
+   "choices": [
+    "none",
+    "wet_bulb",
+    "air_temperature"
+   ],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": null,
+   "help": "none, wet_bulb (wet-bulb temperature, Wang et al. 2019) or air_temperature. Default none"
+  },
+  {
+   "key": "toposcale.precip_phase.t_snow",
+   "group": "Precipitation phase (snowfall, rainfall)",
+   "essential": false,
+   "default": -0.5,
+   "types": [
+    "int",
+    "float"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "toposcale.precip_phase.method",
+    [
+     "wet_bulb",
+     "air_temperature"
+    ]
+   ],
+   "help": "(optional) all snow below this temperature [deg C]. Default -0.5"
+  },
+  {
+   "key": "toposcale.precip_phase.t_rain",
+   "group": "Precipitation phase (snowfall, rainfall)",
+   "essential": false,
+   "default": 2.5,
+   "types": [
+    "int",
+    "float"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "toposcale.precip_phase.method",
+    [
+     "wet_bulb",
+     "air_temperature"
+    ]
+   ],
+   "help": "(optional) all rain above this temperature [deg C], linear in between. Default 2.5"
+  },
+  {
+   "key": "toposcale.precip_phase.t_air_max",
+   "group": "Precipitation phase (snowfall, rainfall)",
+   "essential": false,
+   "default": 4.0,
+   "types": [
+    "int",
+    "float"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "toposcale.precip_phase.method",
+    [
+     "wet_bulb"
+    ]
+   ],
+   "help": "(optional) wet_bulb: all rain above this air temperature [deg C]. Default 4"
+  },
+  {
    "key": "toposcale.interpolation_method",
    "group": "Downscaling",
    "essential": false,
@@ -1475,6 +1564,8 @@ window.TPS_CONFIG = {
    "SW_direct",
    "SW_diffuse",
    "cos_illumination",
+   "snowfall",
+   "rainfall",
    "SW_terrain",
    "t_pl",
    "dT_surf",
@@ -1498,6 +1589,8 @@ window.TPS_CONFIG = {
    "SW_direct": "Surface direct solar radiation downwards",
    "SW_diffuse": "Surface diffuse solar radiation downwards (sky and terrain)",
    "cos_illumination": "Cosine of the solar illumination angle on the slope",
+   "snowfall": "",
+   "rainfall": "",
    "SW_terrain": "Solar radiation reflected by the surrounding terrain (part of SW_diffuse)",
    "t_pl": "Pressure-level temperature before the surface-effect correction",
    "dT_surf": "ERA5 surface effect on temperature: t2m - T_pl at the ERA5 surface",

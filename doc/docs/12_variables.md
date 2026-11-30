@@ -12,6 +12,7 @@ This page gives the equations of each downscaled variable, first with the defaul
 | `ws`, `wd` | m s⁻¹, rad | wind speed, direction the wind blows from (clockwise from north) |
 | `tp` | mm per time step | precipitation |
 | `precip_lapse_rate` | – | elevation factor applied to `tp` |
+| `snowfall`, `rainfall` | mm per time step | `tp` split into snow and rain (option `toposcale.precip_phase`) |
 | `SW`, `SW_direct`, `SW_diffuse` | W m⁻² | shortwave on the slope: total, direct beam, diffuse (sky and terrain) |
 | `SW_terrain` | W m⁻² | shortwave reflected by the terrain, part of `SW_diffuse` (option) |
 | `cos_illumination` | – | cosine of the angle between the sun and the normal of the slope |
@@ -180,7 +181,21 @@ The bound keeps $f$ within $[1/f_{max}, f_{max}]$ (`precip_lapse_rate_max_factor
 
 South of the equator, the month is shifted by six: January takes the July coefficient.
 
-**Rain and snow.** `down.zarr` holds the total precipitation. The exporters split it with `meteo_util.partition_snow`:
+**Rain and snow in the store (option `toposcale.precip_phase`).** With `method: wet_bulb` or `air_temperature`, `down.zarr` also holds `snowfall` and `rainfall`, which sum to `tp`. The snow fraction is a ramp on a temperature $T$ in °C:
+
+$$
+s = \min\left(1, \max\left(0, \frac{T_{rain} - T}{T_{rain} - T_{snow}}\right)\right), \qquad \mathrm{snowfall} = s\,\mathrm{tp}, \quad \mathrm{rainfall} = (1 - s)\,\mathrm{tp},
+$$
+
+with $T_{snow} = -0.5$ °C and $T_{rain} = 2.5$ °C by default (`t_snow`, `t_rain`). With `air_temperature`, $T$ is the air temperature at the point. With `wet_bulb`, $T$ is its wet-bulb temperature $T_w$, which is closer to the temperature of a falling hydrometeor than the air temperature: in dry air it is lower, and snow falls above 0 °C [@wang2019]. $T_w$ solves the psychrometric equation at the pressure of the point,
+
+$$
+e_s(T_w) = e + \gamma\,(T_a - T_w), \qquad \gamma = \frac{c_p\,p}{\epsilon\,L_v},
+$$
+
+with $e$ the vapour pressure, $e_s$ the saturation vapour pressure (Magnus), $c_p = 1004$ J kg⁻¹ K⁻¹ and $L_v = 2.501 \times 10^6$ J kg⁻¹, by Newton iterations from $T_a$. Above an air temperature of 4 °C (`t_air_max`), all is rain, whatever $T_w$. The default thresholds are those of TopoPyScale2, so that the two give the same split. The physics checks verify that `snowfall + rainfall = tp`.
+
+**Rain and snow in the exports.** The exporters split the total precipitation themselves, with `meteo_util.partition_snow`:
 
 - `continuous` (default): the snow fraction is 1 below 272.15 K, 0 above 274.15 K, and linear in between.
 - `jennings2018_bivariate`: the probability of snow $p = 1 / \left(1 + e^{-10.04 + 1.41\,T_c + 0.09\,RH}\right)$ [@jennings2018], with $T_c$ in °C and $RH$ in %. Each time step is all snow or all rain, drawn with that probability.
@@ -324,6 +339,8 @@ The weight $\tfrac{1}{2}(1 + \cos S)(1 - V_d)$ is the one of TopoSCALE. The refl
 | `u`, `v`, `ws`, `wd` | `toposcale.wind_downscaling.terrain` | `none`, `liston_elder`, `helbig` |
 | `tp` | `climate.precip_lapse_rate` | `false`, `true` |
 | `tp` | `climate.precip_lapse_rate_max_factor` | `5`, a value > 1 |
+| `snowfall`, `rainfall` | `toposcale.precip_phase.method` | `none`, `wet_bulb`, `air_temperature` |
+| `snowfall`, `rainfall` | `toposcale.precip_phase.t_snow`, `t_rain`, `t_air_max` | `-0.5`, `2.5`, `4` (°C) |
 | `SW*` | `toposcale.direct_diffuse` | `empirical`, `era5` |
 | `SW*` | `toposcale.diffuse_model` | `isotropic`, `hay_davies` |
 | `SW*` | `toposcale.SW_terrain_albedo` | `0`, an albedo |
@@ -344,10 +361,11 @@ A project downscales the variables of `outputs.variables` (`all` by default), an
 | `ws`, `wd` | `u`, `v` | | | |
 | `w`, `vp` | `q` (and `p` for `vp`) | | | |
 | `tp`, `precip_lapse_rate` | | | `tp`, `z_surf` | elevation |
+| `snowfall`, `rainfall` | `tp`, `t` (and `p`, `q` with `wet_bulb`) | | | |
 | `LW`, `cse` | `t`, `q`, `p` | | `strd`, `t2m`, `d2m`, `sp` | svf, slope |
 | `SW`, `SW_direct`, `SW_diffuse`, `cos_illumination`, `SW_terrain` | `p` | | `ssrd`, `sp` (and `fdir` with `direct_diffuse: era5`) | slope, aspect, svf, **horizons**, solar geometry |
 
-With the surface effect (`surface_effect.method` redcapp or dreamit), `t` and `q` are corrected together, from `z`, `t`, `q` on the pressure levels and `z_surf`, `t2m`, `d2m`, `sp`: each takes the other. Its diagnostics (`t_pl`, `dT_surf`, `dTd_surf`, with `surface_effect.diagnostics`) are stored with `t`, `q` or `LW`. `SW_terrain` is stored with the shortwave when `SW_terrain_albedo` is above 0. The clustering features add their DEM parameters (the default ones include the sky view factor).
+With the surface effect (`surface_effect.method` redcapp or dreamit), `t` and `q` are corrected together, from `z`, `t`, `q` on the pressure levels and `z_surf`, `t2m`, `d2m`, `sp`: each takes the other. Its diagnostics (`t_pl`, `dT_surf`, `dTd_surf`, with `surface_effect.diagnostics`) are stored with `t`, `q` or `LW`. `SW_terrain` is stored with the shortwave when `SW_terrain_albedo` is above 0, and `snowfall` and `rainfall` with `tp` when `precip_phase.method` is set. The clustering features add their DEM parameters (the default ones include the sky view factor).
 
 `topopyscale check` lists what the target variables of a project take:
 

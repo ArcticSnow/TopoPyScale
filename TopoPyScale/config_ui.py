@@ -32,6 +32,7 @@ ADVANCED = [
                    'toposcale.solar_', 'toposcale.save_solar_geometry', 'dem.solar_position_method']),
     ('Wind', ['toposcale.wind_downscaling.']),
     ('Surface effect (inversions, cold-air pools)', ['toposcale.surface_effect.']),
+    ('Precipitation phase (snowfall, rainfall)', ['toposcale.precip_phase.']),
     ('Downscaling', ['toposcale.', 'dem.horizon_increments']),
     ('Files and messages', ['project.', 'dem.', 'outputs.', 'clean_up.', 'sampling.']),
 ]
@@ -49,6 +50,9 @@ WHEN = {
     'toposcale.surface_effect.lw_consistent': ('toposcale.surface_effect.method', ('redcapp', 'dreamit')),
     'toposcale.surface_effect.allow_partial_window': ('toposcale.surface_effect.method', ('redcapp', 'dreamit')),
     'toposcale.LW_terrain_temperature': ('toposcale.LW_terrain_contribution', (True,)),
+    'toposcale.precip_phase.t_snow': ('toposcale.precip_phase.method', ('wet_bulb', 'air_temperature')),
+    'toposcale.precip_phase.t_rain': ('toposcale.precip_phase.method', ('wet_bulb', 'air_temperature')),
+    'toposcale.precip_phase.t_air_max': ('toposcale.precip_phase.method', ('wet_bulb',)),
     f'{cs.CLIMATE}.gdex_root': (f'{cs.CLIMATE}.data_repository', ('gdex',)),
     f'{cs.CLIMATE}.cds_download_format': (f'{cs.CLIMATE}.data_repository', ('cds',)),
 }

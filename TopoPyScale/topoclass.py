@@ -51,6 +51,17 @@ logger = logging.getLogger(__name__)
 
 # toposcale options that change how the downscaling runs, not its results
 _NOT_RESULTS = ('physics_checks', 'save_solar_geometry', 'point_block', 'time_block')
+
+
+def _toposcale_settings(toposcale):
+    """
+    The settings of the toposcale section that change the downscaled values. An option added after 1.2 is left out
+    while it is off, so that the stores of earlier versions stay up to date.
+    """
+    settings = {k: v for k, v in dict(toposcale).items() if k not in _NOT_RESULTS}
+    if str((settings.get('precip_phase') or {}).get('method', 'none') or 'none').lower() == 'none':
+        settings.pop('precip_phase', None)
+    return settings
 # steps of Topoclass.run(), in order
 STEPS = ('climate', 'dem_param', 'sampling', 'horizons', 'downscaling', 'exports')
 _EXPORT_RECORDS = 'exports.json'
@@ -472,7 +483,7 @@ class Topoclass(object):
                                     'accumulation_window': src.accumulation_window,
                                     'precip_lapse_rate': c.climate.precip_lapse_rate,
                                     'precip_lapse_rate_max_factor': c.climate.precip_lapse_rate_max_factor},
-                        'toposcale': {k: v for k, v in dict(c.toposcale).items() if k not in _NOT_RESULTS},
+                        'toposcale': _toposcale_settings(c.toposcale),
                         'variables': needs.targets}
             store = c.climate.path / src.zarr_store
             points = pv.signature(self._saved('sampling')) or pv.frame_signature(df, ['point_name', 'x', 'y'])
@@ -1247,7 +1258,8 @@ class Topoclass(object):
             lw_terrain_temperature=self.config.toposcale.LW_terrain_temperature,
             diffuse_model=self.config.toposcale.diffuse_model,
             terrain_albedo=self.config.toposcale.SW_terrain_albedo,
-            wind=wind)
+            wind=wind,
+            precip_phase=dict(self.config.toposcale.precip_phase or {}))
         n_core = self.config.project.parallelization.setting.multicore.CPU_cores
         if plan is None:
             return cda.downscale(n_core=n_core)

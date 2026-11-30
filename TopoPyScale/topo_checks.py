@@ -577,6 +577,14 @@ def check_precipitation(ds, max_factor=5.):
             tp0 = tp / f
         rows.append(_row('era5_tp_non_negative', 'tp', (tp0 < -1e-6).sum(), tp0.size, 'error', worst=np.nanmin(tp0),
                          note='tp / precip_lapse_rate (interpolated ERA5 precipitation) < 0', agg='min'))
+    if 'snowfall' in ds and 'rainfall' in ds:
+        sf, rf = _arr(ds, 'snowfall'), _arr(ds, 'rainfall')
+        diff = np.abs(sf + rf - tp)
+        rows.append(_row('phase_sum', 'snowfall', (diff > 1e-4 + 1e-4 * np.abs(tp)).sum(), tp.size, 'error',
+                         worst=np.nanmax(diff, initial=0.), note='snowfall + rainfall differs from tp'))
+        low = np.minimum(sf, rf)
+        rows.append(_row('phase_non_negative', 'snowfall', (low < -1e-6).sum(), tp.size, 'error',
+                         worst=np.nanmin(low, initial=0.), note='snowfall or rainfall < 0', agg='min'))
     return rows
 
 

@@ -365,6 +365,74 @@ def precipitation(tp_m, elev_diff, months, tstep_h, lapse_rate_flag, max_factor=
 # ---------------------------------------------------------------------------------------------------------------------
 #  radiation
 # ---------------------------------------------------------------------------------------------------------------------
+CP = 1004.           # specific heat of dry air at constant pressure [J kg-1 K-1]
+LV = 2.501e6         # latent heat of vaporisation [J kg-1]
+PHASE_METHODS = ('wet_bulb', 'air_temperature')
+
+
+def wet_bulb_temperature(t, p, q, tol=1e-4, max_iter=20):
+    """
+    Psychrometric wet-bulb temperature [K]: the Tw solving e_s(Tw) = e + gamma (T - Tw), with e the vapour pressure,
+    e_s the saturation vapour pressure (Magnus, as q_from_dewpoint) and gamma = cp p / (eps Lv) the psychrometric
+    constant at the pressure p. Newton iterations from T; Tw is at most T.
+
+    Args:
+        t (array): air temperature [K]
+        p (array): pressure [Pa]
+        q (array): specific humidity [kg kg-1]
+        tol (float): stop when every step is below tol [K]
+        max_iter (int): most iterations
+
+    Returns:
+        array: wet-bulb temperature [K]
+    """
+    t, p = np.asarray(t, dtype=float), np.asarray(p, dtype=float)
+    e = vapor_pressure_from_q(np.asarray(q, dtype=float), p)
+    gamma = CP * p / (EPS * LV)
+    tw = t.copy()
+    for _ in range(max_iter):
+        c = tw - 273.15
+        es = 610.94 * np.exp(17.625 * c / (243.04 + c))
+        step = (es - e - gamma * (t - tw)) / (es * 17.625 * 243.04 / (243.04 + c) ** 2 + gamma)
+        tw = tw - step
+        if np.nanmax(np.abs(step), initial=0.) < tol:
+            break
+    return np.minimum(tw, t)
+
+
+def precip_phase(tp, t, p=None, q=None, method='wet_bulb', t_snow=-0.5, t_rain=2.5, t_air_max=4.):
+    """
+    Split precipitation into snowfall and rainfall on a temperature ramp: all snow below t_snow, all rain above
+    t_rain, linear in between. The temperature is the wet-bulb temperature (method wet_bulb, Wang et al. 2019: it is
+    close to the temperature of a falling hydrometeor, below the air temperature in dry air), or the air temperature
+    (air_temperature). With wet_bulb, all precipitation is rain above the air temperature t_air_max, so that very dry
+    and warm air gives no snow.
+
+    Args:
+        tp (array): precipitation (any unit, e.g. mm per time step)
+        t (array): air temperature [K]
+        p, q (array): pressure [Pa] and specific humidity [kg kg-1], for wet_bulb
+        method (str): 'wet_bulb' or 'air_temperature'
+        t_snow, t_rain (float): ends of the ramp [deg C]
+        t_air_max (float): air temperature above which all is rain, wet_bulb only [deg C]
+
+    Returns:
+        snowfall, rainfall (arrays, unit of tp, summing to tp)
+    """
+    if method not in PHASE_METHODS:
+        raise ValueError(f'precip_phase method {method!r} is not one of {", ".join(PHASE_METHODS)}')
+    if not t_rain > t_snow:
+        raise ValueError(f'precip_phase: t_rain ({t_rain}) must be above t_snow ({t_snow})')
+    t = np.asarray(t, dtype=float)
+    temp = wet_bulb_temperature(t, p, q) if method == 'wet_bulb' else t
+    snow_fraction = np.clip((t_rain - (temp - 273.15)) / (t_rain - t_snow), 0., 1.)
+    if method == 'wet_bulb':
+        snow_fraction = np.where(t - 273.15 > t_air_max, 0., snow_fraction)
+    tp = np.asarray(tp, dtype=float)
+    snowfall = tp * snow_fraction
+    return snowfall, tp - snowfall
+
+
 def longwave(t, vp, t2m, vp_surf, strd, svf, slope, terrain_flag, acc_seconds=3600., t_terrain=T_TERRAIN):
     """
     Downwelling longwave [W m-2]: clear-sky emissivity at the point plus the cloud emissivity of ERA5.
@@ -469,7 +537,7 @@ def shortwave(ssrd, sp, p, solar, slope, aspect, svf, shade, acc_seconds=3600., 
 # ---------------------------------------------------------------------------------------------------------------------
 def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h, lw_terrain_flag,
                     precip_lapse_rate_flag, precip_lapse_rate_max_factor=PRECIP_LAPSE_MAX_FACTOR, surface=None,
-                    acc_hours=1, radiation=None, wind=None, compute=None):
+                    acc_hours=1, radiation=None, wind=None, compute=None, phase=None):
     """
     Downscale one block of time steps for a set of points.
 
@@ -499,10 +567,13 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
             pressure-level wind
         compute (set): variables to compute (variables.resolve().compute): plev, surf, points and solar need only
             hold what they take. None: all of them. Each variable is computed by the same equations either way
+        phase (dict): split of the precipitation into snowfall and rainfall, the options of precip_phase() ('method',
+            't_snow', 't_rain', 't_air_max'). None: no split
 
     Returns:
         dict of (time, point) arrays: t, q, u, v, p, ws, wd, tp, precip_lapse_rate, w, vp, cse, LW,
-        SW, SW_direct, SW_diffuse, cos_illumination; with surface, also t_pl, dT_surf, dTd_surf
+        SW, SW_direct, SW_diffuse, cos_illumination; with surface, also t_pl, dT_surf, dTd_surf; with phase, also
+        snowfall and rainfall
     """
     def wants(*names):
         return compute is None or not compute.isdisjoint(names)
@@ -539,6 +610,8 @@ def downscale_block(plev, surf, level_hpa, months, points, solar, shade, tstep_h
         out['tp'], out['precip_lapse_rate'] = precipitation(surf['tp'], elev[None, :] - surf['z_surf'] / G, months,
                                                             tstep_h, precip_lapse_rate_flag,
                                                             precip_lapse_rate_max_factor, acc_hours, points.get('lat'))
+    if phase is not None and wants('snowfall', 'rainfall'):
+        out['snowfall'], out['rainfall'] = precip_phase(out['tp'], out['t'], out.get('p'), out.get('q'), **phase)
     if wants('w', 'vp', 'LW', 'cse'):
         out['w'] = mixing_ratio(out['q'])
     if wants('vp', 'LW', 'cse'):

@@ -2,6 +2,10 @@
 
 ## 1.3.0 (in development)
 
+### New
+
+- **Snowfall and rainfall in the downscaled store**: `toposcale.precip_phase.method: wet_bulb` splits `tp` into `snowfall` and `rainfall` on the wet-bulb temperature of each point (Wang et al. 2019), or on its air temperature (`air_temperature`), with a linear ramp between `t_snow` and `t_rain` and, for the wet bulb, all rain above an air temperature `t_air_max`. The defaults (−0.5, 2.5 and 4 °C) are those of TopoPyScale2. Off by default: stores of 1.2 stay up to date (see [Precipitation](12_variables.md#precipitation)).
+
 ### Fixes
 
 1. **CROCUS and SURFEX exports: north and south were swapped in the aspect.** They wrote TopoPyScale's aspect (0 = south) labelled as degrees from north. They now write the azimuth clockwise from north (0 = north, 90 = east). Exports written by earlier versions are written again at the next `mp.run()` or `mp.export()`, as their format version changed (`topo_export.EXPORT_VERSIONS`).

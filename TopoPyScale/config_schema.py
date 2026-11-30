@@ -127,6 +127,10 @@ SCHEMA = {
     'toposcale.surface_effect.lw_consistent': Key(True, (bool,)),
     'toposcale.surface_effect.allow_partial_window': Key(False, (bool,)),
     'toposcale.surface_effect.diagnostics': Key(False, (bool,)),
+    'toposcale.precip_phase.method': Key('none', (str,), choices=('none', 'wet_bulb', 'air_temperature')),
+    'toposcale.precip_phase.t_snow': Key(-0.5, NUMBER),
+    'toposcale.precip_phase.t_rain': Key(2.5, NUMBER),
+    'toposcale.precip_phase.t_air_max': Key(4., NUMBER),
     # outputs
     'outputs.directory': Key('outputs', PATH),
     'outputs.variables': Key('all', (str, list, tuple)),
@@ -326,16 +330,24 @@ def _check(cfg):
     if str(terrain).lower() == 'helbig' and not isinstance(blend, str) and not blend:
         problems.append('toposcale.wind_downscaling.terrain: helbig downscales the ERA5 10 m wind of the blend: set '
                         'surface_blend to 1 (the method of Helbig et al. 2017), or to surface_effect')
+    phase = 'toposcale.precip_phase'
+    t_snow, t_rain = _get(cfg, f'{phase}.t_snow'), _get(cfg, f'{phase}.t_rain')
+    if isinstance(t_snow, NUMBER) and isinstance(t_rain, NUMBER) and not t_rain > t_snow:
+        problems.append(f'{phase}.t_rain: {t_rain} must be above t_snow ({t_snow})')
     problems += _check_exports(_get(cfg, 'outputs.exports'))
-    problems += _check_variables(_get(cfg, 'outputs.variables'))
+    problems += _check_variables(_get(cfg, 'outputs.variables'), _get(cfg, f'{phase}.method'))
     return problems
 
 
-def _check_variables(value):
+def _check_variables(value, phase_method='none'):
     from TopoPyScale import variables as tv
     if not isinstance(value, (str, list, tuple)) and value is not None:
         return []
     problems = []
+    asked = [v for v in tv.PHASE if v in tv.targets_of(value)]
+    if asked and str(phase_method or 'none').lower() == 'none':
+        problems.append(f'outputs.variables: {", ".join(asked)} split tp by temperature: set '
+                        f'toposcale.precip_phase.method to wet_bulb or air_temperature')
     for name in tv.unknown(value):
         same_case = [k for k in tv.KNOWN if k.lower() == str(name).lower()]
         close = same_case or difflib.get_close_matches(str(name), tv.KNOWN, n=1)

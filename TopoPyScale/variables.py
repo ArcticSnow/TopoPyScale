@@ -25,8 +25,9 @@ OUTPUTS = ['t', 'u', 'v', 'q', 'p', 'tp', 'precip_lapse_rate', 'wd', 'ws', 'w', 
 SHORTWAVE = ('SW', 'SW_direct', 'SW_diffuse', 'cos_illumination', 'SW_terrain')
 LONGWAVE = ('LW', 'cse')
 SURFACE_DIAGNOSTICS = ('t_pl', 'dT_surf', 'dTd_surf')
+PHASE = ('snowfall', 'rainfall')        # split of tp, with toposcale.precip_phase
 # every variable a project can ask for
-KNOWN = OUTPUTS + ['SW_terrain'] + list(SURFACE_DIAGNOSTICS)
+KNOWN = OUTPUTS + list(PHASE) + ['SW_terrain'] + list(SURFACE_DIAGNOSTICS)
 # ERA5 fields, short names, in the order the downscaling reads them
 PLEV = ['z', 't', 'q', 'u', 'v']
 SURF = ['z_surf', 'sp', 't2m', 'd2m', 'tp', 'ssrd', 'strd', 'fdir', 'u10', 'v10']
@@ -112,7 +113,7 @@ def unknown(variables):
 
 
 def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend=False, wind_terrain='none',
-            direct_diffuse='empirical', terrain_albedo=False, exports=(), features=()):
+            direct_diffuse='empirical', terrain_albedo=False, exports=(), features=(), precip_phase='none'):
     """
     What it takes to downscale the target variables.
 
@@ -128,6 +129,8 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
         terrain_albedo (bool): the terrain reflects shortwave (SW_terrain stored with the shortwave)
         exports (iterable): (name, variables it needs) of the exports of the project
         features (iterable): clustering features (their DEM parameters are needed)
+        precip_phase (str): toposcale.precip_phase.method: 'none', or the temperature splitting tp into snowfall and
+            rainfall ('wet_bulb': also p and q; 'air_temperature'), stored with tp
 
     Returns:
         Needs
@@ -140,6 +143,10 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
     if not (surface_effect or diagnostics) and any(v in SURFACE_DIAGNOSTICS for v in targets):
         raise ValueError(f'outputs.variables: {", ".join(SURFACE_DIAGNOSTICS)} are diagnostics of the surface '
                          f'effect: set toposcale.surface_effect.method or diagnostics')
+    precip_phase = str(precip_phase or 'none').lower()
+    if precip_phase == 'none' and any(v in PHASE for v in targets):
+        raise ValueError(f'outputs.variables: {", ".join(PHASE)} split tp by temperature: set '
+                         f'toposcale.precip_phase.method')
     added = {}
 
     def add(names, why):
@@ -150,6 +157,8 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
 
     for name, needed in exports:
         add(needed, f'the {name} export')
+    if precip_phase != 'none' and 'tp' in targets:
+        add(list(PHASE), 'toposcale.precip_phase')
     if terrain_albedo and any(v in SHORTWAVE for v in targets):
         add(['SW_terrain'], 'SW_terrain_albedo')
     if diagnostics and any(v in targets for v in ('t', 'q') + LONGWAVE):
@@ -161,10 +170,10 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
         if v in compute:
             continue
         compute.add(v)
-        todo.extend(_rule(v, surface_effect, wind_blend or wind_terrain != 'none').uses)
+        todo.extend(_rule(v, surface_effect, wind_blend or wind_terrain != 'none', precip_phase).uses)
     plev, surf, dem, solar = set(), set(), set(), False
     for v in compute:
-        r = _rule(v, surface_effect, wind_blend or wind_terrain != 'none')
+        r = _rule(v, surface_effect, wind_blend or wind_terrain != 'none', precip_phase)
         plev.update(r.plev)
         surf.update(r.surf)
         dem.update(r.dem)
@@ -179,17 +188,20 @@ def resolve(variables='all', surface_effect=False, diagnostics=False, wind_blend
     for f in features:
         dem.update({'aspect_cos': ('aspect',), 'aspect_sin': ('aspect',), 'slope': ('slope',),
                     'svf': ('svf',)}.get(f, ()))
-    order = OUTPUTS + ['SW_terrain'] + list(SURFACE_DIAGNOSTICS)
+    order = OUTPUTS + list(PHASE) + ['SW_terrain'] + list(SURFACE_DIAGNOSTICS)
     return Needs(targets=sorted(set(targets), key=order.index), compute=compute,
                  plev=[v for v in PLEV if v in plev], surf=[v for v in SURF if v in surf], dem=dem, solar=solar,
                  added=added)
 
 
-def _rule(v, surface_effect, wind_options):
+def _rule(v, surface_effect, wind_options, precip_phase='none'):
     """
-    Rule of v with the options: the surface effect corrects t and q together, and the wind options (blending,
-    terrain factors) change the wind vector, u and v together.
+    Rule of v with the options: the surface effect corrects t and q together, the wind options (blending,
+    terrain factors) change the wind vector, u and v together, and the split of tp into snowfall and rainfall takes
+    the air temperature, and with wet_bulb also the pressure and humidity.
     """
+    if v in PHASE:
+        return Rule(uses=('tp', 't', 'p', 'q') if precip_phase == 'wet_bulb' else ('tp', 't'))
     if surface_effect and v in ('t', 'q'):
         base = RULES[v]
         return Rule(uses=tuple(set(base.uses) | set(_SURFACE.uses) - {v}),
@@ -232,4 +244,5 @@ def from_config(config, exports=None):
                    wind_terrain=str(wind.get('terrain', 'none') or 'none').lower(),
                    direct_diffuse=str(ts.direct_diffuse or 'empirical').lower(),
                    terrain_albedo=not isinstance(albedo, (int, float)) or albedo > 0,
-                   exports=exports, features=features)
+                   exports=exports, features=features,
+                   precip_phase=str((ts.precip_phase or {}).get('method', 'none') or 'none').lower())
