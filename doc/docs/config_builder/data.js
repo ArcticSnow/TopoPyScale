@@ -95,6 +95,7 @@ window.TPS_CONFIG = {
   "outputs.directory",
   "outputs.variables",
   "outputs.exports",
+  "outputs.report",
   "outputs.file.clean_outputs",
   "outputs.file.clean_FSM",
   "outputs.file.df_centroids",
@@ -1427,6 +1428,21 @@ window.TPS_CONFIG = {
    "required": false,
    "when": null,
    "help": "(optional) relative to the project directory, or absolute. Default outputs"
+  },
+  {
+   "key": "outputs.report",
+   "group": "Files and messages",
+   "essential": false,
+   "default": true,
+   "types": [
+    "bool"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": null,
+   "help": "(optional) write outputs/report.html at the end of mp.run(): map, series of the points, state of the outputs (open it in a browser, no server needed). Default True"
   },
   {
    "key": "outputs.file.clean_outputs",

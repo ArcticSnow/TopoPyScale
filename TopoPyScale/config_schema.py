@@ -136,6 +136,7 @@ SCHEMA = {
     'outputs.directory': Key('outputs', PATH),
     'outputs.variables': Key('all', (str, list, tuple)),
     'outputs.exports': Key([], (str, list, tuple, dict)),
+    'outputs.report': Key(True, (bool,)),
     'outputs.file.clean_outputs': Key(False, (bool,)),
     'outputs.file.clean_FSM': Key(False, (bool,)),
     'outputs.file.df_centroids': Key('df_centroids.pck', (str,)),

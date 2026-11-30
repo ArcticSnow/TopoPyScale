@@ -45,6 +45,7 @@ from TopoPyScale import wind as wnd
 from TopoPyScale import surface_effect as se
 from TopoPyScale import topo_utils as tu
 from TopoPyScale import topo_checks as tc
+from TopoPyScale import topo_report as trp
 import logging
 
 logger = logging.getLogger(__name__)
@@ -571,7 +572,7 @@ class Topoclass(object):
         Example:
             mp = Topoclass('config.yml')
             mp.run()                         # or, from a terminal: topopyscale run
-            mp.run(until='sampling')         # look at the clusters before downscaling
+            mp.run(until='sampling')         # look at the clusters before downscaling (outputs/report.html)
         """
         for name, value in [('until', until), ('rerun_from', rerun_from)]:
             if value is not None and value not in STEPS:
@@ -588,7 +589,31 @@ class Topoclass(object):
         for step in steps:
             logger.info(f'===== {step}')
             actions[step]()
+        if self.config.outputs.report:
+            try:
+                self.report()
+            except Exception as e:      # the report is a view of the outputs: it never fails a run
+                logger.warning(f'{trp.FILE} not written ({type(e).__name__}: {e})')
         return self.status()
+
+    def report(self, path=None, points=None, max_values=trp.MAX_VALUES):
+        """
+        Write the report of the project in one HTML file, outputs/report.html: a map of the points (coloured by a
+        terrain parameter or a downscaled variable), the series of each point against the domain mean, the table of
+        the points, the state of the outputs, the physics checks, the exports and the configuration. It opens in a
+        browser without a server or a network. It shows the outputs that exist, from any step on. mp.run() writes it
+        at the end (outputs.report). See topo_report.py.
+
+        Args:
+            path (str): file. Default outputs/report.html
+            points (list): names of points whose series are embedded. Others, up to max_values values, are chosen
+                over the range of elevations
+            max_values (int): series values embedded (points x time steps x variables): the size of the file
+
+        Returns:
+            Path: the report
+        """
+        return trp.write(self, path=path, points=points, max_values=max_values)
 
     def _fetch_climate(self):
         """

@@ -118,6 +118,7 @@ outputs:
   directory: outputs                    # (optional) relative to the project directory, or absolute. Default outputs
   variables: all                        # (optional) target variables, e.g. [t, tp, SW]: only what they take is fetched and computed (see Variables and options). Default all
   exports: []                           # (optional) exports written by mp.run() after the downscaling, e.g. [netcdf, fsm] or [{cryogrid: {precip_partition: continuous}}]. Default none
+  report: True                          # (optional) write outputs/report.html at the end of mp.run(): map, series of the points, state of the outputs (open it in a browser, no server needed). Default True
   file:
     clean_outputs: False                # (optional) remove the entire outputs/ directory when Topoclass is created
     clean_FSM: False                    # (optional) remove the fsm_sims/ and ensemble/ directories when Topoclass is created

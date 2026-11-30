@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<!-- Report of a TopoPyScale project, written by TopoPyScale/topo_report.py from this template. Data and code are in
+     this file: it opens without a server or a network. -->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10); --s1: #257de0; --s2: #f47230; --sel: #191919; --halo: #ffffff;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --neutral: #9c9c9c;
+  --wash: rgba(37,125,224,0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
+    --border: rgba(255,255,255,0.10); --s1: #338ced; --s2: #e76624; --sel: #efefef; --halo: #000000;
+    --wash: rgba(51,140,237,0.14);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header, main, footer { max-width: 1280px; margin: 0 auto; padding: 0 20px; }
+header { padding-top: 24px; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+.sub { color: var(--ink2); margin: 0; }
+section { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin: 16px 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; background: none; border: 0; padding: 0; }
+.tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.tile .k { color: var(--ink2); font-size: 12px; }
+.tile .v { font-size: 18px; font-weight: 600; overflow-wrap: anywhere; }
+.two { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 16px; background: none; border: 0; padding: 0; }
+.two > section { margin: 0; }
+@media (max-width: 900px) { .two { grid-template-columns: 1fr; } }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; margin-bottom: 10px; }
+select, button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; padding: 3px 8px; }
+button { cursor: pointer; }
+.map-wrap { position: relative; }
+canvas#map { width: 100%; display: block; border-radius: 4px; cursor: crosshair; touch-action: manipulation; }
+.legend { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.legend .bar { height: 10px; flex: 0 1 240px; border-radius: 2px; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
+.tooltip .row { display: flex; align-items: center; gap: 6px; }
+.tooltip .key { width: 12px; height: 2px; border-radius: 1px; }
+.tooltip strong { font-variant-numeric: tabular-nums; }
+.info { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink2); margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+.info b { color: var(--ink); font-weight: 600; }
+.legend-series { display: flex; gap: 16px; color: var(--ink2); font-size: 12px; margin-bottom: 4px; }
+.legend-series span::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--c); }
+.chart { position: relative; margin-bottom: 6px; }
+.chart .title { font-size: 12px; color: var(--ink2); margin: 6px 0 0; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.note { color: var(--ink2); font-size: 12px; margin: 6px 0 0; }
+.table-wrap { max-height: 420px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 12px; }
+th, td { padding: 4px 8px; text-align: left; border-bottom: 1px solid var(--grid); }
+th { position: sticky; top: 0; background: var(--surface); color: var(--ink2); font-weight: 600; cursor: default; white-space: nowrap; }
+th.sortable { cursor: pointer; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+tr.click { cursor: pointer; }
+tr.click:hover { background: var(--wash); }
+tr.selected { background: var(--wash); box-shadow: inset 3px 0 0 var(--s1); }
+.chip { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.chip i { font-style: normal; display: inline-flex; width: 16px; height: 16px; border-radius: 50%; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: #ffffff; background: var(--c); }
+.chip i.dark { color: #0b0b0b; }
+pre { background: var(--page); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-height: 480px; font-size: 12px; }
+details summary { cursor: pointer; color: var(--ink2); }
+footer { color: var(--ink2); font-size: 12px; padding-bottom: 24px; }
+code { font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <p class="sub" id="subtitle"></p>
+</header>
+<main>
+  <section class="tiles" id="tiles" aria-label="Summary"></section>
+  <div class="two" id="views">
+    <section id="map-section">
+      <h2>Map</h2>
+      <div class="controls">
+        <label>Colour by <select id="stat"></select></label>
+        <label><input type="checkbox" id="nodes" checked> ERA5 grid nodes</label>
+      </div>
+      <div class="map-wrap"><canvas id="map" role="img" aria-label="Map of the points of the project"></canvas><div class="tooltip" id="maptip"></div></div>
+      <div class="legend" id="legend"></div>
+      <p class="note" id="map-note"></p>
+    </section>
+    <section id="point-section">
+      <h2 id="point-title">Point</h2>
+      <div class="info" id="point-info"></div>
+      <div class="legend-series" id="series-legend"></div>
+      <div id="charts"></div>
+      <p class="note" id="series-note"></p>
+      <div class="controls" style="margin-top:8px"><button id="csv" type="button">Download the series of this point (csv)</button></div>
+    </section>
+  </div>
+  <section id="points-section">
+    <h2>Points</h2>
+    <div class="table-wrap"><table id="points-table"></table></div>
+    <p class="note" id="points-note"></p>
+  </section>
+  <section id="status-section"><h2>Outputs</h2><div class="table-wrap"><table id="status-table"></table></div></section>
+  <section id="checks-section"><h2>Physics checks</h2>
+    <div class="controls"><label><input type="checkbox" id="checks-all"> Show the checks that pass</label></div>
+    <div class="table-wrap"><table id="checks-table"></table></div><p class="note" id="checks-note"></p></section>
+  <section id="exports-section"><h2>Exports</h2><div class="table-wrap"><table id="exports-table"></table></div></section>
+  <section id="config-section"><h2>Configuration</h2>
+    <details><summary id="config-summary"></summary><pre id="config"></pre></details></section>
+</main>
+<footer id="footer"></footer>
+<script type="application/json" id="data">"__DATA__"</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+
+function el(tag, props, text) {
+  const e = document.createElement(tag);
+  if (props) for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') e.className = v; else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v);
+  }
+  if (text !== undefined && text !== null) e.textContent = text;
+  return e;
+}
+function svg(tag, attrs) {
+  const e = document.createElementNS(NS, tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+function bytes(b64) {
+  const s = atob(b64), u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u.buffer;
+}
+function dequantize(q) {
+  const a = new Int16Array(bytes(q.data)), out = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = a[i] === -32768 ? NaN : a[i] * q.scale + q.offset;
+  return out;
+}
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function fmt(v, digits) {
+  if (v === null || v === undefined || Number.isNaN(v)) return '–';
+  const a = Math.abs(v), d = digits !== undefined ? digits : a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3;
+  return v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+function niceTicks(lo, hi, n) {
+  if (!(hi > lo)) { const d = Math.abs(lo) * 0.1 || 1; lo -= d; hi += d; }
+  const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  const ticks = [];
+  for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
+  const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step / Math.pow(10, Math.floor(Math.log10(step))) === 2.5 ? 1 : 0));
+  return { ticks, digits, lo: Math.min(lo, ticks[0]), hi: Math.max(hi, ticks[ticks.length - 1]) };
+}
+// sequential ramp: one hue (blue), light to dark
+const RAMP = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd',
+              '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+// diverging: blue (below 0) and red (above 0) arms meeting at a neutral gray
+const DIVERGING = ['#0e3d7e', '#1757ac', '#257de0', '#6aabf1', '#b6d5f8', '#e4e4e4', '#f6c2bf', '#f28c87', '#ec4647',
+                   '#c22f31', '#8f1f21'].map(hex);
+function interp(ramp, f) {
+  f = Math.min(1, Math.max(0, f)) * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(f)), t = f - i;
+  return ramp[i].map((c, k) => c + (ramp[i + 1][k] - c) * t);
+}
+// colour scale of a map statistic: temperatures diverge around 0 C, the others are sequential from their minimum
+function scaleOf(s) {
+  const v = s ? s.values.filter(x => x !== null) : [];
+  let lo = v.length ? Math.min(...v) : 0, hi = v.length ? Math.max(...v) : 1;
+  if (s && s.unit === '°C') {
+    // across 0 C: both arms, symmetric. All below (above) 0 C: the blue (red) arm alone, darker away from 0 C
+    if (lo < 0 && hi > 0) {
+      const m = Math.max(-lo, hi);
+      return { lo, hi, ramp: DIVERGING, color: x => interp(DIVERGING, (x + m) / (2 * m)), from: -m, to: m };
+    }
+    const arm = hi <= 0 ? DIVERGING.slice(0, 6) : DIVERGING.slice(5);
+    return { lo, hi, ramp: arm, color: x => interp(arm, hi > lo ? (x - lo) / (hi - lo) : 0.5), from: lo, to: hi };
+  }
+  return { lo, hi, ramp: RAMP, color: x => interp(RAMP, hi > lo ? (x - lo) / (hi - lo) : 0.5), from: lo, to: hi };
+}
+
+// ------------------------------------------------------------------------------------------------ header and tiles
+const P = D.project, PTS = D.points, N = PTS ? PTS.name.length : 0;
+$('title').textContent = P.name;
+$('subtitle').textContent = [P.description, `${P.start} to ${P.end}`, P.outputs].filter(Boolean).join(' · ');
+const made = (D.status.find(r => r.step === 'downscaling') || D.status.find(r => r.made_with) || {}).made_with;
+const tiles = [
+  ['Points', N ? `${N.toLocaleString('en-US')} ${['toposub', 'cluster', 'clusters'].includes(P.method) ? 'clusters' : P.method === 'grid' ? 'DEM cells' : 'points'}` : 'none yet'],
+  ['Period', `${P.start} to ${P.end}`],
+  ['ERA5 time step', P.timestep || '–'],
+  ['Variables downscaled', D.series ? D.series.vars.map(v => v.key).join(', ') : 'none yet'],
+  ['ERA5 grid nodes around the domain', D.era5 ? String(D.era5.x.length) : '–'],
+  ['Made with', made || `TopoPyScale ${D.version}`],
+];
+for (const [k, v] of tiles) { const t = el('div', { class: 'tile' }); t.append(el('div', { class: 'k' }, k), el('div', { class: 'v' }, v)); $('tiles').append(t); }
+$('footer').textContent = `Written ${D.generated} by TopoPyScale ${D.version} (mp.report() or topopyscale report). ` +
+  `Make the outputs again: topopyscale run ${P.outputs.replace(/\/$/, '')}/reproduce.yml`;
+
+// ------------------------------------------------------------------------------------------------ data
+const SERIES = D.series ? D.series.vars.map(v => ({ ...v, values: dequantize(v) })) : [];
+const ROW = new Int32Array(N).fill(-1);
+if (D.series) D.series.points.forEach((p, r) => { ROW[p] = r; });
+const NT = D.series ? D.series.times.length : 0;
+const STATS = D.stats || [];
+let selected = -1, statIndex = 0;
+if (N) {
+  if (PTS.area) { let best = -1; PTS.area.forEach((a, i) => { if (a !== null && a > best) { best = a; selected = i; } }); }
+  if (selected < 0) selected = D.series ? D.series.points[0] : 0;
+}
+
+// ------------------------------------------------------------------------------------------------ map
+const M = D.map;
+let shadeImg = null, base = null, labels = null, shade = null;
+if (!M) {
+  $('map-section').querySelector('.map-wrap').replaceWith(el('p', { class: 'note' }, 'No DEM parameters yet (outputs/ds_param.nc): run the dem_param step.'));
+  $('stat').disabled = true;
+} else {
+  shade = new Uint8Array(bytes(M.shade));
+  labels = M.labels ? new Int32Array(bytes(M.labels)) : null;
+  shadeImg = document.createElement('canvas'); shadeImg.width = M.width; shadeImg.height = M.height;
+  const groups = {};
+  STATS.forEach((s, i) => { (groups[s.group] = groups[s.group] || []).push([s, i]); });
+  for (const [g, items] of Object.entries(groups)) {
+    const og = el('optgroup', { label: g });
+    for (const [s, i] of items) og.append(el('option', { value: i }, s.unit ? `${s.label} (${s.unit})` : s.label));
+    $('stat').append(og);
+  }
+  const first = STATS.findIndex(s => s.key === 't');
+  statIndex = first >= 0 ? first : 0;
+  $('stat').value = statIndex;
+  $('stat').addEventListener('change', e => { statIndex = +e.target.value; paintBase(); drawMap(); renderTable(); });
+  $('nodes').addEventListener('change', drawMap);
+  if (!D.era5) $('nodes').parentElement.style.display = 'none';
+  $('map-note').textContent = (labels
+    ? 'Each cell takes the colour of its cluster, shaded by the relief. Click a cluster for its series.'
+    : 'Click a point for its series.') + (D.era5 ? ' Crosses: the ERA5 grid nodes over and around the DEM (framed).' : '');
+}
+function paintBase() {
+  const ctx = shadeImg.getContext('2d'), img = ctx.createImageData(M.width, M.height), d = img.data;
+  const s = STATS[statIndex], sc = scaleOf(s);
+  for (let i = 0; i < shade.length; i++) {
+    const relief = 0.55 + 0.45 * shade[i] / 255;      // the colour of a cell is darkened by its hillshade
+    let c = [205, 205, 205];
+    if (labels && s) {
+      const p = labels[i], v = p >= 0 ? s.values[p] : null;
+      if (v !== null && v !== undefined) c = sc.color(v);
+    }
+    d[4 * i] = c[0] * relief; d[4 * i + 1] = c[1] * relief; d[4 * i + 2] = c[2] * relief; d[4 * i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const lg = $('legend'); lg.textContent = '';
+  if (s) {
+    const bar = el('div', { class: 'bar' });
+    bar.style.background = `linear-gradient(to right, ${sc.ramp.map(c => `rgb(${c.join(',')})`).join(',')})`;
+    lg.append(el('span', null, fmt(sc.from)), bar, el('span', null, fmt(sc.to)),
+      el('span', null, (s.unit ? `${s.label} (${s.unit})` : s.label) + (sc.from !== sc.lo || sc.to !== sc.hi ? `: ${fmt(sc.lo)} to ${fmt(sc.hi)}` : '')));
+  }
+}
+let view = null;   // canvas transform: x, y (DEM coordinates) to pixels
+function drawMap() {
+  if (!M) return;
+  const [v0, v1, v2, v3] = M.view || M.extent, [x0, x1, y0, y1] = M.extent;
+  const c = $('map'), dpr = window.devicePixelRatio || 1, w = c.clientWidth || 600, h = Math.round(w * (v3 - v2) / (v1 - v0));
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.height = h + 'px';
+  const ctx = c.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  view = { w, h, px: x => (x - v0) / (v1 - v0) * w, py: y => (v3 - y) / (v3 - v2) * h,
+           x: u => v0 + u / w * (v1 - v0), y: v => v3 - v / h * (v3 - v2) };
+  ctx.fillStyle = css('--page'); ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(shadeImg, view.px(x0), view.py(y1), view.px(x1) - view.px(x0), view.py(y0) - view.py(y1));
+  ctx.strokeStyle = css('--axis'); ctx.lineWidth = 1;
+  ctx.strokeRect(view.px(x0), view.py(y1), view.px(x1) - view.px(x0), view.py(y0) - view.py(y1));
+  if (D.era5 && $('nodes').checked) {
+    ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.5;
+    D.era5.x.forEach((x, i) => {
+      const u = view.px(x), v = view.py(D.era5.y[i]);
+      ctx.beginPath(); ctx.moveTo(u - 5, v); ctx.lineTo(u + 5, v); ctx.moveTo(u, v - 5); ctx.lineTo(u, v + 5); ctx.stroke();
+    });
+  }
+  if (N && !labels) {
+    const s = STATS[statIndex], sc = scaleOf(s);
+    const r = N > 2000 ? 2 : 4;
+    PTS.x.forEach((x, i) => {
+      const v = s ? s.values[i] : null;
+      ctx.fillStyle = v === null ? css('--neutral') : `rgb(${sc.color(v).join(',')})`;
+      ctx.beginPath(); ctx.arc(view.px(x), view.py(PTS.y[i]), r, 0, 2 * Math.PI); ctx.fill();
+      if (r > 2) { ctx.strokeStyle = css('--halo'); ctx.lineWidth = 1; ctx.stroke(); }
+    });
+  }
+  if (selected >= 0) {
+    const u = view.px(PTS.x[selected]), v = view.py(PTS.y[selected]);
+    ctx.lineWidth = 4; ctx.strokeStyle = css('--halo'); ctx.beginPath(); ctx.arc(u, v, 8, 0, 2 * Math.PI); ctx.stroke();
+    ctx.lineWidth = 2; ctx.strokeStyle = css('--sel'); ctx.beginPath(); ctx.arc(u, v, 8, 0, 2 * Math.PI); ctx.stroke();
+  }
+}
+function nodeAt(ev) {
+  if (!view || !D.era5 || !$('nodes').checked) return -1;
+  const rect = $('map').getBoundingClientRect(), u = ev.clientX - rect.left, v = ev.clientY - rect.top;
+  let best = -1, dmin = 8 * 8;
+  D.era5.x.forEach((x, k) => { const du = view.px(x) - u, dv = view.py(D.era5.y[k]) - v, d = du * du + dv * dv; if (d < dmin) { dmin = d; best = k; } });
+  return best;
+}
+function pointAt(ev) {
+  if (!view || !N) return -1;
+  const rect = $('map').getBoundingClientRect(), u = ev.clientX - rect.left, v = ev.clientY - rect.top;
+  if (labels) {
+    const [x0, x1, y0, y1] = M.extent, X = view.x(u), Y = view.y(v);
+    const i = Math.floor((y1 - Y) / (y1 - y0) * M.height), j = Math.floor((X - x0) / (x1 - x0) * M.width);
+    if (i < 0 || j < 0 || i >= M.height || j >= M.width) return -1;
+    return labels[i * M.width + j];
+  }
+  let best = -1, dmin = 12 * 12;
+  PTS.x.forEach((x, k) => { const du = view.px(x) - u, dv = view.py(PTS.y[k]) - v, d = du * du + dv * dv; if (d < dmin) { dmin = d; best = k; } });
+  return best;
+}
+if (M) {
+  const tip = $('maptip');
+  $('map').addEventListener('mousemove', ev => {
+    const p = pointAt(ev), node = nodeAt(ev);
+    if (p < 0 && node < 0) { tip.style.display = 'none'; return; }
+    const s = STATS[statIndex];
+    tip.textContent = '';
+    if (node >= 0) tip.append(el('div', null, `ERA5 grid node ${fmt(D.era5.lat[node], 2)}° N, ${fmt(D.era5.lon[node], 2)}° E`));
+    if (p >= 0) {
+    tip.append(el('div', null, `Point ${PTS.name[p]}`));
+    if (s) { const r = el('div', { class: 'row' }); r.append(el('strong', null, `${fmt(s.values[p])}${s.unit ? ' ' + s.unit : ''}`), el('span', null, s.label)); tip.append(r); }
+    tip.append(el('div', null, `${fmt(PTS.elevation[p], 0)} m${PTS.area ? ` · ${fmt(PTS.area[p], 2)}% of the area` : ''}`));
+    }
+    const rect = $('map').getBoundingClientRect();
+    tip.style.display = 'block';
+    let left = ev.clientX - rect.left + 14; if (left + tip.offsetWidth > rect.width) left -= tip.offsetWidth + 28;
+    tip.style.left = left + 'px'; tip.style.top = (ev.clientY - rect.top + 14) + 'px';
+  });
+  $('map').addEventListener('mouseleave', () => { tip.style.display = 'none'; });
+  $('map').addEventListener('click', ev => { const p = pointAt(ev); if (p >= 0) select(p); });
+}
+
+// ------------------------------------------------------------------------------------------------ series of a point
+function seriesOf(v, row) {
+  const out = new Float64Array(NT);
+  for (let t = 0; t < NT; t++) out[t] = row >= 0 ? v.values[row * NT + t] : NaN;
+  return out;
+}
+function cumulative(a) {
+  const out = new Float64Array(a.length); let s = 0, any = false;
+  for (let t = 0; t < a.length; t++) { if (!Number.isNaN(a[t]) && a[t] !== null) { s += a[t]; any = true; } out[t] = any ? s : NaN; }
+  return out;
+}
+const TIMES = D.series ? D.series.times.map(t => new Date(t + 'T00:00:00Z')) : [];
+const AGG = D.series ? D.series.agg : 'day';
+const MEAN_LABEL = PTS && PTS.weighted ? 'Domain mean (clusters weighted by area)' : 'Mean of the points';
+function dateTicks(w) {
+  const t0 = TIMES[0], t1 = TIMES[TIMES.length - 1], months = (t1 - t0) / 2.63e9, ticks = [];
+  const step = months <= 14 ? 1 : months <= 40 ? 3 : months <= 120 ? 12 : 24;
+  const d = new Date(Date.UTC(t0.getUTCFullYear(), t0.getUTCMonth() + (t0.getUTCDate() > 1 ? 1 : 0), 1));
+  while (d <= t1) {
+    if (step < 12 || d.getUTCMonth() === 0) ticks.push(new Date(d));
+    d.setUTCMonth(d.getUTCMonth() + (step < 12 ? step : 1));
+  }
+  const maxTicks = Math.max(2, Math.floor(w / 60));
+  const keep = ticks.filter((_, i) => i % Math.ceil(ticks.length / maxTicks) === 0);
+  return keep.map(d => ({ d, label: step >= 12 ? String(d.getUTCFullYear()) :
+    d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' }) + (d.getUTCMonth() === 0 || d === keep[0] ? ' ' + d.getUTCFullYear() : '') }));
+}
+function chart(container, v, pointName) {
+  const row = ROW[selected], cum = v.how === 'sum';
+  let a = seriesOf(v, row), b = Float64Array.from(v.domain, x => x === null ? NaN : x);
+  if (cum) { a = cumulative(a); b = cumulative(b); }
+  const fig = el('figure', { class: 'chart', style: 'margin:0' });
+  const title = `${v.label} (${v.unit}), ${cum ? 'cumulative' : { day: 'daily', week: 'weekly', month: 'monthly' }[AGG] + ' mean'}`;
+  fig.append(el('figcaption', { class: 'title' }, title));
+  container.append(fig);
+  const W = Math.max(280, container.clientWidth), H = 150, m = { l: 46, r: 54, t: 8, b: 22 };
+  const s = svg('svg', { viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': `${title}: point ${pointName} and ${MEAN_LABEL}` });
+  fig.append(s);
+  const vals = [...a, ...b].filter(x => !Number.isNaN(x));
+  if (!vals.length) { fig.append(el('p', { class: 'note' }, 'No values.')); return; }
+  const yt = niceTicks(Math.min(...vals), Math.max(...vals), 4);
+  const x = t => m.l + (NT > 1 ? t / (NT - 1) : 0.5) * (W - m.l - m.r);
+  const y = val => m.t + (yt.hi - val) / (yt.hi - yt.lo) * (H - m.t - m.b);
+  for (const t of yt.ticks) {
+    s.append(svg('line', { x1: m.l, x2: W - m.r, y1: y(t), y2: y(t), stroke: css('--grid'), 'stroke-width': 1 }));
+    const lab = svg('text', { x: m.l - 6, y: y(t) + 4, 'text-anchor': 'end' }); lab.textContent = fmt(t, yt.digits); s.append(lab);
+  }
+  s.append(svg('line', { x1: m.l, x2: W - m.r, y1: H - m.b, y2: H - m.b, stroke: css('--axis'), 'stroke-width': 1 }));
+  const t0 = TIMES[0].getTime(), span = (TIMES[NT - 1].getTime() - t0) || 1;
+  for (const tk of dateTicks(W - m.l - m.r)) {
+    const u = m.l + (tk.d.getTime() - t0) / span * (W - m.l - m.r);
+    s.append(svg('line', { x1: u, x2: u, y1: H - m.b, y2: H - m.b + 4, stroke: css('--axis') }));
+    const lab = svg('text', { x: u, y: H - 6, 'text-anchor': 'middle' }); lab.textContent = tk.label; s.append(lab);
+  }
+  function path(arr) {
+    let dd = '', pen = false;
+    for (let t = 0; t < NT; t++) {
+      if (Number.isNaN(arr[t])) { pen = false; continue; }
+      dd += `${pen ? 'L' : 'M'}${x(t).toFixed(1)},${y(arr[t]).toFixed(1)}`; pen = true;
+    }
+    return dd;
+  }
+  s.append(svg('path', { d: path(b), fill: 'none', stroke: css('--s2'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  s.append(svg('path', { d: path(a), fill: 'none', stroke: css('--s1'), 'stroke-width': 2, 'stroke-linejoin': 'round' }));
+  // direct labels at the line ends
+  const last = arr => { for (let t = NT - 1; t >= 0; t--) if (!Number.isNaN(arr[t])) return t; return -1; };
+  const ends = [[a, 'point'], [b, 'mean']].map(([arr, txt]) => { const t = last(arr); return t < 0 ? null : { t, yy: y(arr[t]), txt }; }).filter(Boolean);
+  if (ends.length === 2 && Math.abs(ends[0].yy - ends[1].yy) < 12) {
+    const up = ends[0].yy <= ends[1].yy ? 0 : 1; ends[up].yy -= 6; ends[1 - up].yy += 6;
+  }
+  for (const e of ends) { const lab = svg('text', { x: W - m.r + 6, y: e.yy + 4 }); lab.textContent = e.txt; s.append(lab); }
+  // crosshair and tooltip
+  const cross = svg('line', { y1: m.t, y2: H - m.b, stroke: css('--ink2'), 'stroke-width': 1, visibility: 'hidden' });
+  const dotA = svg('circle', { r: 4, fill: css('--s1'), stroke: css('--halo'), 'stroke-width': 2, visibility: 'hidden' });
+  const dotB = svg('circle', { r: 4, fill: css('--s2'), stroke: css('--halo'), 'stroke-width': 2, visibility: 'hidden' });
+  s.append(cross, dotB, dotA);
+  const hit = svg('rect', { x: m.l, y: 0, width: W - m.l - m.r, height: H, fill: 'transparent' });
+  s.append(hit);
+  const tip = el('div', { class: 'tooltip' }); fig.append(tip);
+  hit.addEventListener('mousemove', ev => {
+    const r = s.getBoundingClientRect(), u = (ev.clientX - r.left) * W / r.width;
+    const t = Math.max(0, Math.min(NT - 1, Math.round((u - m.l) / (W - m.l - m.r) * (NT - 1))));
+    cross.setAttribute('x1', x(t)); cross.setAttribute('x2', x(t)); cross.setAttribute('visibility', 'visible');
+    for (const [dot, arr] of [[dotA, a], [dotB, b]]) {
+      if (Number.isNaN(arr[t])) dot.setAttribute('visibility', 'hidden');
+      else { dot.setAttribute('cx', x(t)); dot.setAttribute('cy', y(arr[t])); dot.setAttribute('visibility', 'visible'); }
+    }
+    tip.textContent = '';
+    tip.append(el('div', null, (AGG === 'day' ? '' : { week: 'Week from ', month: 'Month from ' }[AGG]) + D.series.times[t]));
+    for (const [arr, color, name] of [[a, '--s1', `Point ${pointName}`], [b, '--s2', MEAN_LABEL]]) {
+      const rr = el('div', { class: 'row' }), k = el('span', { class: 'key' }); k.style.background = css(color);
+      rr.append(k, el('strong', null, `${fmt(arr[t])} ${v.unit}`), el('span', null, name)); tip.append(rr);
+    }
+    tip.style.display = 'block';
+    const px = x(t) * r.width / W;
+    tip.style.left = (px + tip.offsetWidth + 16 > r.width ? px - tip.offsetWidth - 12 : px + 12) + 'px';
+    tip.style.top = '18px';
+  });
+  hit.addEventListener('mouseleave', () => {
+    tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden');
+    dotA.setAttribute('visibility', 'hidden'); dotB.setAttribute('visibility', 'hidden');
+  });
+}
+function renderPoint() {
+  const charts = $('charts'); charts.textContent = '';
+  $('series-legend').textContent = ''; $('point-info').textContent = ''; $('series-note').textContent = '';
+  if (selected < 0) { $('point-title').textContent = 'Point'; $('csv').style.display = 'none'; return; }
+  const name = PTS.name[selected];
+  $('point-title').textContent = `Point ${name}`;
+  const facts = [['Elevation', fmt(PTS.elevation[selected], 0), 'm'], ['Slope', fmt(PTS.slope[selected], 1), '°'],
+    ['Aspect', fmt(PTS.aspect[selected], 0), '° from north'], ['Sky view factor', fmt(PTS.svf[selected], 2), ''],
+    ['x, y', `${fmt(PTS.x[selected], 0)}, ${fmt(PTS.y[selected], 0)}`, '']];
+  if (PTS.area) facts.push(['Area', fmt(PTS.area[selected], 2), '%']);
+  for (const [k, v, u] of facts) { const sp = el('span', null, `${k} `); sp.append(el('b', null, v + (u ? ' ' + u : ''))); $('point-info').append(sp); }
+  if (!D.series) { $('series-note').textContent = 'No downscaled series yet (outputs/downscaled/): run the downscaling step.'; $('csv').style.display = 'none'; return; }
+  const a = el('span', null, `Point ${name}`); a.style.setProperty('--c', css('--s1'));
+  const b = el('span', null, MEAN_LABEL); b.style.setProperty('--c', css('--s2'));
+  $('series-legend').append(a, b);
+  if (ROW[selected] < 0) {
+    $('series-note').textContent = `The series of point ${name} are not in this file: it holds ${D.series.points.length} of ${N} points, spread over the elevations, to stay small. mp.report(points=['${name}']) adds them.`;
+  }
+  $('csv').style.display = ROW[selected] < 0 ? 'none' : '';
+  for (const v of SERIES) chart(charts, v, name);
+}
+$('csv').addEventListener('click', () => {
+  const row = ROW[selected]; if (row < 0) return;
+  const head = ['date', ...SERIES.flatMap(v => [`${v.key}_point (${v.unit})`, `${v.key}_mean (${v.unit})`])];
+  const lines = [head.join(',')];
+  for (let t = 0; t < NT; t++) lines.push([D.series.times[t], ...SERIES.flatMap(v => [v.values[row * NT + t], v.domain[t]].map(x => x === null || Number.isNaN(x) ? '' : (+x).toPrecision(6)))].join(','));
+  const url = URL.createObjectURL(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }));
+  const link = el('a', { href: url, download: `${P.name}_${PTS.name[selected]}_${AGG}.csv` }); document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// ------------------------------------------------------------------------------------------------ tables
+let sortKey = null, sortDir = 1;
+function renderTable() {
+  const tb = $('points-table'); tb.textContent = '';
+  if (!N) { $('points-note').textContent = 'No points yet: run the sampling step.'; return; }
+  const cols = [['name', 'Point', false, i => PTS.name[i]], ['elevation', 'Elevation (m)', true, i => PTS.elevation[i], 0],
+    ['slope', 'Slope (°)', true, i => PTS.slope[i], 1], ['aspect', 'Aspect (° from N)', true, i => PTS.aspect[i], 0],
+    ['svf', 'Sky view', true, i => PTS.svf[i], 2]];
+  if (PTS.area) cols.push(['area', 'Area (%)', true, i => PTS.area[i], 2]);
+  STATS.filter(s => s.group !== 'Terrain').forEach(s => cols.push([s.key, `${s.key} (${s.unit})`, true, i => s.values[i]]));
+  const head = el('tr');
+  for (const [key, label, num] of cols) {
+    const th = el('th', { class: (num ? 'n ' : '') + 'sortable', scope: 'col' }, label + (sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''));
+    th.addEventListener('click', () => { sortDir = sortKey === key ? -sortDir : 1; sortKey = key; renderTable(); });
+    head.append(th);
+  }
+  const thead = el('thead'); thead.append(head); tb.append(thead);
+  let order = [...Array(N).keys()];
+  if (sortKey) {
+    const getter = cols.find(c => c[0] === sortKey)[3];
+    order.sort((i, j) => { const a = getter(i), b = getter(j); if (a === b) return 0; if (a === null) return 1; if (b === null) return -1; return (a < b ? -1 : 1) * sortDir; });
+  }
+  const limit = 2000, body = el('tbody');
+  for (const i of order.slice(0, limit)) {
+    const tr = el('tr', { class: 'click' + (i === selected ? ' selected' : '') });
+    for (const [, , num, get, digits] of cols) tr.append(el('td', num ? { class: 'n' } : null, num ? fmt(get(i), digits) : get(i)));
+    tr.addEventListener('click', () => select(i));
+    body.append(tr);
+  }
+  tb.append(body);
+  $('points-note').textContent = (N > limit ? `${limit} of ${N} points shown (sort to see others). ` : '') +
+    'Downscaled columns: means over the period, totals for precipitation. Click a row for its series.';
+}
+const STATE = { 'up to date': ['--good', '✓'], 'out of date': ['--warning', '!', true], 'missing': ['--critical', '✕'],
+  'earlier version': ['--serious', '~', true], 'not needed': ['--neutral', '–'], 'pass': ['--good', '✓'],
+  'warning': ['--warning', '!', true], 'error': ['--critical', '✕'], 'info': ['--neutral', 'i'] };
+function chip(state) {
+  const s = STATE[state] || ['--neutral', '?'], c = el('span', { class: 'chip' }), i = el('i', s[2] ? { class: 'dark' } : null, s[1]);
+  i.style.setProperty('--c', css(s[0])); c.append(i, el('span', null, state)); return c;
+}
+function simpleTable(table, columns, rows, cells) {
+  const tr = el('tr'); for (const [c, num] of columns) tr.append(el('th', num ? { class: 'n', scope: 'col' } : { scope: 'col' }, c));
+  const thead = el('thead'); thead.append(tr); table.append(thead);
+  const body = el('tbody'); for (const r of rows) { const row = el('tr'); cells(r).forEach(c => row.append(c)); body.append(row); } table.append(body);
+}
+if (D.status.length) {
+  simpleTable($('status-table'), [['Step'], ['File'], ['State'], ['What changed'], ['Made with']], D.status, r => {
+    const st = el('td'); st.append(chip(r.state));
+    return [el('td', null, r.step), el('td', null, r.file), st, el('td', null, r.changes || ''), el('td', null, r.made_with || '')];
+  });
+} else $('status-section').style.display = 'none';
+function renderChecks() {
+  const t = $('checks-table'); t.textContent = '';
+  if (!D.checks) { $('checks-note').textContent = 'No physics checks (toposcale.physics_checks, or mp.check_physics()).'; $('checks-section').querySelector('.controls').style.display = 'none'; return; }
+  const c = D.checks.columns, idx = k => c.indexOf(k), all = $('checks-all').checked;
+  const rows = D.checks.rows.filter(r => all || r[idx('status')] !== 'pass');
+  const counts = {}; D.checks.rows.forEach(r => { counts[r[idx('status')]] = (counts[r[idx('status')]] || 0) + 1; });
+  $('checks-note').textContent = Object.entries(counts).map(([k, n]) => `${n} ${k}`).join(', ') + '. See the Physics Checks page of the documentation.';
+  simpleTable(t, [['Check'], ['Variable'], ['Status'], ['Failing', true], ['Share', true], ['Worst', true], ['Note']], rows, r => {
+    const st = el('td'); st.append(chip(r[idx('status')]));
+    return [el('td', null, r[idx('check')]), el('td', null, r[idx('variable')]), st,
+      el('td', { class: 'n' }, `${fmt(r[idx('n_fail')], 0)} of ${fmt(r[idx('n_total')], 0)}`),
+      el('td', { class: 'n' }, r[idx('frac_fail')] === null ? '–' : (100 * r[idx('frac_fail')]).toPrecision(2) + ' %'),
+      el('td', { class: 'n' }, fmt(r[idx('worst')])), el('td', null, r[idx('note')] || '')];
+  });
+}
+$('checks-all').addEventListener('change', renderChecks);
+renderChecks();
+if (D.exports.length) {
+  simpleTable($('exports-table'), [['Export'], ['Files', true], ['For example'], ['Options']], D.exports, r =>
+    [el('td', null, r.name), el('td', { class: 'n' }, String(r.files)), el('td', null, r.example), el('td', null, Object.keys(r.options || {}).length ? JSON.stringify(r.options) : '')]);
+} else $('exports-section').querySelector('.table-wrap').replaceWith(el('p', { class: 'note' }, 'No exports (outputs.exports, or mp.export()).'));
+if (D.config) { $('config-summary').textContent = `${D.config_file}: the complete configuration`; $('config').textContent = D.config; }
+else $('config-section').style.display = 'none';
+
+// ------------------------------------------------------------------------------------------------ selection
+function select(i) {
+  selected = i;
+  drawMap(); renderPoint();
+  for (const tr of $('points-table').querySelectorAll('tr.selected')) tr.classList.remove('selected');
+  renderTable();
+}
+if (M) paintBase();
+drawMap(); renderPoint(); renderTable();
+let resizeTimer = null;
+window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { drawMap(); renderPoint(); }, 150); });
+if (window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { drawMap(); renderPoint(); });
+</script>
+</body>
+</html>

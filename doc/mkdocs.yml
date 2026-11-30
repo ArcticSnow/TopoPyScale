@@ -34,6 +34,7 @@ nav:
         - fetch_era5: TopoPyScale.fetch_era5.md
         - era5_store: TopoPyScale.era5_store.md
         - era5_google: TopoPyScale.era5_google.md
+        - topo_report: TopoPyScale.topo_report.md
         - fetch_dem: TopoPyScale.fetch_dem.md
         - meteo_util: TopoPyScale.meteo_util.md
         - sim_fsm: TopoPyScale.sim_fsm.md

@@ -66,7 +66,8 @@ def _parser():
 
     for name, func, text in [('check', _check, 'check a config.yml and show the state of the outputs'),
                              ('status', _status, 'show which outputs are up to date'),
-                             ('run', _run, 'run the project, reusing the outputs that are up to date')]:
+                             ('run', _run, 'run the project, reusing the outputs that are up to date'),
+                             ('report', _report, 'write outputs/report.html: map, series and state of the outputs')]:
         c = sub.add_parser(name, help=text)
         c.add_argument('config', nargs='?', default='config.yml', help='config file (default config.yml)')
         c.add_argument('--set', action='append', default=[], metavar='KEY=VALUE',
@@ -78,6 +79,9 @@ def _parser():
             c.add_argument('--start', help='project.start')
             c.add_argument('--end', help='project.end')
             c.add_argument('--cores', type=int, help='project.cpu_cores')
+        if name == 'report':
+            c.add_argument('--points', nargs='+', metavar='NAME', help='points whose series are embedded')
+            c.add_argument('-o', '--output', help='file (default report.html in the outputs folder)')
         c.set_defaults(func=func)
     return p
 
@@ -267,6 +271,12 @@ def _run(args):
     mp = _project(args)
     status = mp.run(until=args.until, rerun_from=args.rerun_from)
     print(status.to_string())
+    return 0
+
+
+def _report(args):
+    path = _project(args, inspect=True).report(path=args.output, points=args.points)
+    print(f'{path} ({path.stat().st_size / 1e6:.1f} MB): open it in a browser')
     return 0
 
 

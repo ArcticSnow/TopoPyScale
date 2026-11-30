@@ -12,6 +12,8 @@ topopyscale check        # checks config.yml, shows what is set and the state of
 topopyscale run          # ERA5, DEM parameters, clusters, horizons, downscaling and exports
 ```
 
+Then open `outputs/report.html` in a browser: a map of the points, the series of each point and the state of the outputs (see [The report](05_outputs.md#the-report)). `topopyscale report` writes it again.
+
 `topopyscale run` reuses what is up to date (see [Rerunning a project](#rerunning-a-project)): after editing `config.yml`, run it again. Options: `--until sampling` stops after a step (to look at the clusters first), `--from horizons` recomputes a step and those after it, `--start`/`--end` change the period, `--cores` the CPU cores, and `--set key=value` any value of the config (`--set sampling.toposub.n_clusters=80`). `python -m TopoPyScale` is the same command.
 
 The same in Python:

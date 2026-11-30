@@ -124,11 +124,25 @@ The CROCUS and SURFEX files hold the slope in degrees and the aspect in degrees 
 ### GEOTOP Format
 Geotop is a hydrological model
 
+## The report
+
+`mp.run()` ends by writing `report.html` in the outputs folder: one file holding its data and code, which opens in any browser without a server or a network, so it can be copied from a cluster and opened on a laptop. It shows the outputs that exist, from any step on (`topopyscale run --until sampling` then shows the clusters before the downscaling):
+
+- the project: period, points, ERA5 time step, variables, the TopoPyScale that made the outputs;
+- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, or the mean over the period of a downscaled variable (the total for precipitation, the snowfall share with `precip_phase`). With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM;
+- for the point clicked, on the map or in the table: its terrain and its series (daily means up to 3 years, weekly up to 20, monthly beyond; precipitation cumulated), against the domain mean (clusters weighted by their area), with a csv download;
+- the table of the points, sortable; the state of the outputs (`mp.status()`); the physics checks; the exports; and the complete configuration (`reproduce.yml`).
+
+![The report of the Finse example](img/report_finse.png)
+
+`mp.report()` or `topopyscale report` write it at any time, `outputs.report: False` stops `mp.run()` from writing it. Its size is bounded: the map has at most 700 cells on its longest side, and the series of at most 2.5 million values are embedded (about 7 MB): with more points than that, a subset spread over the elevations, and the points asked for, `mp.report(points=['012', '045'])` or `topopyscale report --points 012 045`. The other points are on the map and in the table. It took 2 s for 1000 clusters over 3 months (1.8 MB), 5 s for 4000 points (5.5 MB).
+
 ## Supplementary files
 
 - `ds_param.nc`: this file includes elevation, slope, aspect (zero pointed to South), sky view fraction, and cluster map when using `toposub`.
 - `df_centroids.pckl`: a pandas dataframe (saved as pickle) containing information relevant at the point scale.In case of `toposub`, this table is the list of the clusters' centroids.
 - `ds_solar.nc`: solar geometry and top-of-atmosphere irradiance of the points, only written by `mp.compute_solar_geometry()` with `toposcale.save_solar_geometry: true` (the downscaling computes it block by block)
+- `report.html`: the report of the project, see [The report](#the-report).
 - `reproduce.yml`: the complete configuration of the project and the software that made the outputs (TopoPyScale version and git commit, Python, packages), updated by each step; `topopyscale run outputs/reproduce.yml` makes the same outputs again. See [Reproducing a run](02_quickstart.md#reproducing-a-run).
 - `da_horizon.nc`: horizon angles of the points [rad], dimensions (`azimuth`, `point_name`), with the point coordinates `x`, `y`. Azimuth in degrees: 0 = south, 90 = east, ±180 = north. See [Horizons](07_features.md#horizons).
 
