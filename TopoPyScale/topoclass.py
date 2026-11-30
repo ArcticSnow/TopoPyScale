@@ -46,6 +46,7 @@ from TopoPyScale import surface_effect as se
 from TopoPyScale import topo_utils as tu
 from TopoPyScale import topo_checks as tc
 from TopoPyScale import topo_report as trp
+from TopoPyScale import dem_layers as dl
 import logging
 
 logger = logging.getLogger(__name__)
@@ -384,8 +385,29 @@ class Topoclass(object):
                                                      output_folder=self.config.outputs.path,
                                                      n_processes=self.config.project.parallelization.setting.multicore.CPU_cores,
                                                      attrs={pv.ATTR: pv.dumps(expected)}, svf=self.needs.svf)
-        if not reused:
+        changed = self._update_layers(fname)
+        if not reused or changed:
             self._note_output('dem_param')
+
+    def _update_layers(self, fname):
+        """
+        Put the extra layers of dem.layers in ds_param (see dem_layers.py): those added or changed are put on the DEM
+        grid, those removed dropped, and the file written again. Returns whether anything changed.
+        """
+        ds = self.toposub.ds_param
+        layers = dl.specs(self.config)
+        if not layers and dl.ATTR not in ds.attrs:
+            return False
+        ds, changes = dl.update(ds, layers, self.config.dem.epsg)
+        if not changes:
+            return False
+        for change in changes:
+            logger.info(f'---> {change}')
+        tmp = fname.with_name(fname.name + '.part')
+        te.to_netcdf(ds, fname=tmp)
+        os.replace(tmp, fname)
+        self.toposub.ds_param = xr.load_dataset(fname)      # the values as stored, as when read by a later run
+        return True
 
     @property
     def needs(self):
@@ -461,9 +483,15 @@ class Topoclass(object):
                                                          'clustering_features']}
                 if str(t.clustering_method).lower() == 'minibatchkmean':
                     settings['toposub']['batch_cores'] = cores     # the mini-batch size is 256 x cores
+                layers = dl.specs(c)
                 for k in ['clustering_mask', 'clustering_groups', 'clustering_group_weights']:
-                    if t[k]:
+                    if t[k] and t[k] not in layers:
                         inputs[k] = pv.file_signature(Path(c.project.directory, t[k]))
+                used = dl.used_in_clustering(c)
+                if used:
+                    # a layer the clustering uses: the points are computed again when it changes
+                    settings['layers'] = {n: dl.settings(layers[n]) for n in used}
+                    inputs.update({f'layer_{n}': pv.file_signature(layers[n]['file']) for n in used})
             elif method in ('points', 'point'):
                 settings['points'] = {'name_column': c.sampling.points.name_column}
                 inputs['csv'] = pv.file_signature(self._points_csv())
@@ -826,9 +854,13 @@ class Topoclass(object):
         if n_nodata > 0:
             logger.info(f'---> Auto-masking {n_nodata} nodata pixels from DEM')
 
+        layers = dl.specs(self.config)
         # add mask and cluster feature
         if mask_file in [None, {}]:
             mask = valid_elev
+        elif mask_file in layers:
+            mask = (df_param[mask_file] == 1) & valid_elev
+            logger.info(f'---> Only consider grid cells at 1 in the layer {mask_file}')
         else:
             if not os.path.isabs(mask_file):
                 mask_file = Path(self.config.project.directory, mask_file)
@@ -858,6 +890,14 @@ class Topoclass(object):
             split_clustering = False
             df_param['cluster_group'] = 1
             groups = [1]
+        elif groups_file in layers:
+            split_clustering = True
+            df_param['cluster_group'] = df_param[groups_file].astype(int)
+            n_nodata = int(((df_param.cluster_group == dl.NODATA) & mask).sum())
+            if n_nodata:
+                logger.info(f'---> {n_nodata} cells without data in the layer {groups_file}: clustered as group '
+                            f'{dl.NODATA}')
+            logger.info(f'---> Clusters split by the classes of the layer {groups_file}')
         else:
             split_clustering = True
             if not os.path.isabs(groups_file):
@@ -877,6 +917,16 @@ class Topoclass(object):
             # add cluster group
             df_param['cluster_group'] = ts.ds_to_indexed_dataframe(ds_group, dim_order=['y', 'x'])['group'].astype(int)
 
+        # cells without a value of a layer used as clustering feature are not clustered
+        feature_layers = [f for f in self.config.sampling.toposub.clustering_features if f in layers]
+        if feature_layers:
+            missing = df_param[feature_layers].isna().any(axis=1) & mask
+            if missing.any():
+                logger.warning(f'---> {int(missing.sum())} cells ({100 * missing.mean():.1f}%) have no value of '
+                               f'{", ".join(feature_layers)}: not clustered (no point stands for them)')
+                mask = mask & ~missing
+
+        if split_clustering:
             # create group dataframe
             gr = df_param[mask].groupby('cluster_group').slope.count()
             df_group = pd.DataFrame(gr).rename(columns={'slope':'nPix'})
@@ -1017,6 +1067,10 @@ class Topoclass(object):
         expected = self._expected('sampling')
         if self._reuse(fname, self._saved('sampling'), expected):
             self.toposub.df_centroids = pd.read_pickle(fname)
+            if self._layer_values():
+                # a layer the clustering does not use changed: its values in the points, not the points
+                self.toposub.df_centroids.to_pickle(fname)
+                logger.info(f'---> Layer values of the points updated in {fname.name}')
         else:
             if self.config.sampling.method.lower() in ['points', 'point']:
                 self.extract_pts_param()
@@ -1038,11 +1092,37 @@ class Topoclass(object):
                 self.config.dem.epsg,
                 4326)
 
+            self._layer_values()
             # Store dataframe to pickle, with its provenance (pandas keeps DataFrame.attrs in the pickle)
             self.toposub.df_centroids.attrs[pv.ATTR] = pv.dumps(expected)
             self.toposub.df_centroids.to_pickle(fname)
             logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} saved')
             self._note_output('sampling')
+
+    def _layer_values(self):
+        """
+        Values of the layers of ds_param (dem.layers) in the points: the most frequent class of a cluster and its share
+        (<name>_share), or the mean of its cells; the value of the cell of a point. Columns of layers no longer in
+        ds_param are dropped. Returns whether the points changed.
+        """
+        df, ds = self.toposub.df_centroids, self.toposub.ds_param
+        if df is None or ds is None:
+            return False
+        names = [v for v in ds.data_vars if ds[v].attrs.get('layer_kind') in dl.KINDS]
+        old = [c for c in df.columns if df.attrs.get('layers') and c in df.attrs['layers']]
+        if not names and not old:
+            return False
+        by_cluster = self.config.sampling.method.lower() in ('toposub', 'cluster', 'clusters') and 'point_ind' in ds
+        new = dl.point_values(ds, df, names, by_cluster) if names else pd.DataFrame(index=df.index)
+        before = df[old] if old else pd.DataFrame(index=df.index)
+        if list(before.columns) == list(new.columns) and before.equals(new):
+            return False
+        attrs = dict(df.attrs)
+        df = df.drop(columns=old + [c for c in new.columns if c in df.columns])
+        df = pd.concat([df, new], axis=1)
+        df.attrs = {**attrs, 'layers': list(new.columns)}
+        self.toposub.df_centroids = df
+        return True
 
     def _accumulation_window(self, default=None):
         """

@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from TopoPyScale.config_check import DATA_KEYS
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'doc' / 'docs' / '03_configurationFile.md'
 
@@ -35,8 +37,8 @@ def doc_keys():
     def flatten(d, prefix=''):
         for k, v in d.items():
             key = f'{prefix}{k}'
-            # values that are dictionaries of data, not of settings
-            if isinstance(v, dict) and k != 'clustering_features':
+            # values that are dictionaries of data, not of settings (config_check.DATA_KEYS)
+            if isinstance(v, dict) and key not in DATA_KEYS:
                 yield from flatten(v, key + '.')
             else:
                 yield key

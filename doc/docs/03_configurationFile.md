@@ -93,6 +93,7 @@ dem:
   epsg: 32632                             # EPSG code of the DEM projection (projected, in metres)
   horizon_increments: 10                  # azimuth step of the horizons computed at the points, in degrees
   solar_position_method: nrel_numpy       # (optional) pvlib solar position method. Default nrel_numpy
+  layers: {}                              # (optional) extra rasters put on the DEM grid for the clustering and the points, e.g. {landcover: {file: inputs/dem/worldcover.tif, kind: categorical}} (see Features, Extra layers)
 
 #.....................................................................................................
 sampling:
@@ -111,8 +112,8 @@ sampling:
     n_clusters: 50                      # number of cluster to segment the DEM
     random_seed: 2                      # random seed for the K-mean clustering
     clustering_features: { 'x': 1, 'y': 1, 'elevation': 1, 'slope': 1, 'aspect_cos': 1, 'aspect_sin': 1, 'svf': 1 }  # features used in the clustering with their relative importance (multiplier after scaling)
-    clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory
-    clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid
+    clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory, or the name of a categorical layer of dem.layers
+    clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid, or the name of a categorical layer of dem.layers
     clustering_group_weights: inputs/dem/gr_wgths.csv   # (optional) .csv with columns group,weight: fraction of the clusters per group. Default: proportional to group area
 
 #.....................................................................................................
@@ -222,6 +223,7 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | path               | C:/GIS/DEMs     | no       | string                   | folder of the DEM file, relative to the project directory or absolute. Default `inputs/dem/` |
 | file               | ASTER_Finse.tif | yes      | `*.tif`                  | filename of the DEM |
 | epsg               | 32632           | yes      | EPSG CRS projection code | EPSG code of the DEM projection. Must be projected (metres). Also the projection of the `x,y` of a list of points |
+| layers             | none            | no       | {name: {file, kind}}     | extra rasters (land cover, canopy height...) put on the DEM grid in `ds_param.nc`, in any projection and resolution: categorical layers as `clustering_groups` or `clustering_mask`, continuous ones in `clustering_features`, and the values of all in the points. See [Extra layers](07_features.md#extra-layers) |
 | horizon_increments | 10              | no       | 1-90                     | azimuth step of the horizons, computed at the points along straight rays (see [Horizons](07_features.md#horizons)). The azimuths are the centres of the bins: -175, -165, ..., 175 for 10. Unit: `degree` Default 10 |
 | solar_position_method | nrel_numpy   | no       | nrel_numpy, or a method of [pvlib](https://pvlib-python.readthedocs.io/en/stable/reference/generated/pvlib.solarposition.get_solarposition.html) | sun position algorithm. `nrel_numpy` (default) is vectorized over all points; other pvlib methods are run point by point and may require a specific [installation](01_install.md) |
 
@@ -238,8 +240,8 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | n_clusters          | 10                                                                                | only if method is `toposub`                 | integer                                 | number of clusters k-means segments the DEM into |
 | random_seed         | 2                                                                                 | only if method is `toposub`                 | integer                                 | random seed to use in k-means |
 | clustering_features | {'x':1, 'y':1, 'elevation':4, 'slope':1, 'aspect_cos':1, 'aspect_sin':1, 'svf':1} | only if method is `toposub`                 | python dict: {feature_name: importance} | features of `ds_param` used in the clustering. Importance is a multiplier applied to a feature after scaling, in case one feature is more important for segmenting the DEM. Default should be 1 |
-| clustering_mask     | inputs/dem/catchment_mask.tif                                                     | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` mask (pixels at 1 are used, 0 ignored), relative to the project directory or absolute. Same grid and resolution as the DEM |
-| clustering_groups   | inputs/dem/VEG_CODE.tif                                                           | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` of integer groups to split the clustering into (e.g. vegetation codes 1-9), relative to the project directory or absolute. Same grid and resolution as the DEM |
+| clustering_mask     | inputs/dem/catchment_mask.tif                                                     | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` mask (pixels at 1 are used, 0 ignored), relative to the project directory or absolute. Same grid and resolution as the DEM. Or the name of a categorical layer of `dem.layers`, in any projection and resolution |
+| clustering_groups   | inputs/dem/VEG_CODE.tif                                                           | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` of integer groups to split the clustering into (e.g. vegetation codes 1-9), relative to the project directory or absolute. Same grid and resolution as the DEM. Or the name of a categorical layer of `dem.layers` (see [Extra layers](07_features.md#extra-layers)) |
 | clustering_group_weights | inputs/dem/gr_weights.csv                                                    | no (only used with `clustering_groups`)     | `*.csv`                                 | `.csv` with the columns `group,weight` (or `weights`): fraction of the clusters given to each group, summing to 1. Each group gets ceil(n_clusters × weight) clusters. Default: proportional to the group area. See [Groups](07_features.md#groups) |
 
 ### Toposcale

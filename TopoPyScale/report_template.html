@@ -10,7 +10,7 @@
 :root {
   color-scheme: light;
   --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink2: #666666; --grid: #e7e7e7; --axis: #c2c2c2;
-  --border: rgba(11,11,11,0.10); --s1: #257de0; --s2: #f47230; --sel: #191919; --halo: #ffffff;
+  --border: rgba(11,11,11,0.10); --s1: #257de0; --s2: #f47230; --s3: #00b894; --sel: #191919; --halo: #ffffff;
   --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d; --neutral: #9c9c9c;
   --wash: rgba(37,125,224,0.08);
 }
@@ -18,7 +18,7 @@
   :root {
     color-scheme: dark;
     --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink2: #9c9c9c; --grid: #303030; --axis: #474747;
-    --border: rgba(255,255,255,0.10); --s1: #338ced; --s2: #e76624; --sel: #efefef; --halo: #000000;
+    --border: rgba(255,255,255,0.10); --s1: #338ced; --s2: #e76624; --s3: #00a888; --sel: #efefef; --halo: #000000;
     --wash: rgba(51,140,237,0.14);
   }
 }
@@ -44,6 +44,7 @@ button { cursor: pointer; }
 canvas#map { width: 100%; display: block; border-radius: 4px; cursor: crosshair; touch-action: manipulation; }
 .legend { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; }
 .legend .bar { height: 10px; flex: 0 1 240px; border-radius: 2px; }
+.legend .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .tooltip { position: absolute; pointer-events: none; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   box-shadow: 0 2px 8px rgba(0,0,0,0.15); border-radius: 6px; padding: 6px 8px; font-size: 12px; white-space: nowrap; display: none; z-index: 2; }
 .tooltip .row { display: flex; align-items: center; gap: 6px; }
@@ -158,8 +159,10 @@ function niceTicks(lo, hi, n) {
   if (!(hi > lo)) { const d = Math.abs(lo) * 0.1 || 1; lo -= d; hi += d; }
   const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
   const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw);
+  // the axis spans whole steps around the values, so that the lines stay within the ticks
+  lo = Math.floor(lo / step + 1e-9) * step; hi = Math.ceil(hi / step - 1e-9) * step;
   const ticks = [];
-  for (let t = Math.ceil(lo / step) * step; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
+  for (let t = lo; t <= hi + step * 1e-9; t += step) ticks.push(+t.toFixed(10));
   const digits = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (step / Math.pow(10, Math.floor(Math.log10(step))) === 2.5 ? 1 : 0));
   return { ticks, digits, lo: Math.min(lo, ticks[0]), hi: Math.max(hi, ticks[ticks.length - 1]) };
 }
@@ -175,8 +178,25 @@ function interp(ramp, f) {
   const i = Math.min(ramp.length - 2, Math.floor(f)), t = f - i;
   return ramp[i].map((c, k) => c + (ramp[i + 1][k] - c) * t);
 }
+function classLabel(s, v) {
+  if (v === null || v === undefined || Number.isNaN(v)) return 'no data';
+  const lab = (s.classes || {})[String(v)];
+  return lab ? `${lab} (${v})` : String(v);
+}
+// a categorical layer: its three most extensive classes take the first three series colours, the others are grey
+// (three is as many hues as stay distinct for every reader on a map)
+function categoricalScale(s) {
+  const weight = {};
+  s.values.forEach((v, i) => { if (v !== null) weight[v] = (weight[v] || 0) + (PTS.area ? (PTS.area[i] || 0) : 1); });
+  const top = Object.entries(weight).sort((a, b) => b[1] - a[1]).slice(0, 3).map(e => +e[0]);
+  const colors = ['--s1', '--s2', '--s3'].map(v => hex(css(v))), other = hex(css('--neutral'));
+  const items = top.map((c, k) => [classLabel(s, c), colors[k]]);
+  if (Object.keys(weight).length > top.length) items.push(['other classes', other]);
+  return { categorical: true, items, color: x => { const k = top.indexOf(x); return k >= 0 ? colors[k] : other; } };
+}
 // colour scale of a map statistic: temperatures diverge around 0 C, the others are sequential from their minimum
 function scaleOf(s) {
+  if (s && s.kind === 'categorical') return categoricalScale(s);
   const v = s ? s.values.filter(x => x !== null) : [];
   let lo = v.length ? Math.min(...v) : 0, hi = v.length ? Math.max(...v) : 1;
   if (s && s.unit === '°C') {
@@ -245,7 +265,13 @@ if (!M) {
   if (!D.era5) $('nodes').parentElement.style.display = 'none';
   $('map-note').textContent = (labels
     ? 'Each cell takes the colour of its cluster, shaded by the relief. Click a cluster for its series.'
-    : 'Click a point for its series.') + (D.era5 ? ' Crosses: the ERA5 grid nodes over and around the DEM (framed).' : '');
+    : 'Click a point for its series.');
+  if (D.era5) {
+    const [v0, v1, v2, v3] = M.view || M.extent;
+    const outside = D.era5.x.filter((x, i) => x < v0 || x > v1 || D.era5.y[i] < v2 || D.era5.y[i] > v3).length;
+    $('map-note').textContent += ' Crosses: the ERA5 grid nodes over and around the DEM (framed)' +
+      (outside ? `; ${outside} of them, farther than the DEM is large, are off the map.` : '.');
+  }
 }
 function paintBase() {
   const ctx = shadeImg.getContext('2d'), img = ctx.createImageData(M.width, M.height), d = img.data;
@@ -261,7 +287,10 @@ function paintBase() {
   }
   ctx.putImageData(img, 0, 0);
   const lg = $('legend'); lg.textContent = '';
-  if (s) {
+  if (s && sc.categorical) {
+    lg.append(el('span', null, `${s.key}:`));
+    for (const [label, c] of sc.items) { const it = el('span'), sw = el('span', { class: 'swatch' }); sw.style.background = `rgb(${c.join(',')})`; it.append(sw, document.createTextNode(label)); lg.append(it); }
+  } else if (s) {
     const bar = el('div', { class: 'bar' });
     bar.style.background = `linear-gradient(to right, ${sc.ramp.map(c => `rgb(${c.join(',')})`).join(',')})`;
     lg.append(el('span', null, fmt(sc.from)), bar, el('span', null, fmt(sc.to)),
@@ -336,7 +365,12 @@ if (M) {
     if (node >= 0) tip.append(el('div', null, `ERA5 grid node ${fmt(D.era5.lat[node], 2)}° N, ${fmt(D.era5.lon[node], 2)}° E`));
     if (p >= 0) {
     tip.append(el('div', null, `Point ${PTS.name[p]}`));
-    if (s) { const r = el('div', { class: 'row' }); r.append(el('strong', null, `${fmt(s.values[p])}${s.unit ? ' ' + s.unit : ''}`), el('span', null, s.label)); tip.append(r); }
+    if (s) {
+      const r = el('div', { class: 'row' });
+      const text = s.kind === 'categorical' ? classLabel(s, s.values[p]) + (s.share && s.share[p] !== null ? `, ${fmt(s.share[p], 0)}% of the cluster` : '')
+        : `${fmt(s.values[p])}${s.unit ? ' ' + s.unit : ''}`;
+      r.append(el('strong', null, text), el('span', null, s.kind === 'categorical' ? s.key : s.label)); tip.append(r);
+    }
     tip.append(el('div', null, `${fmt(PTS.elevation[p], 0)} m${PTS.area ? ` · ${fmt(PTS.area[p], 2)}% of the area` : ''}`));
     }
     const rect = $('map').getBoundingClientRect();
@@ -461,6 +495,10 @@ function renderPoint() {
     ['Aspect', fmt(PTS.aspect[selected], 0), '° from north'], ['Sky view factor', fmt(PTS.svf[selected], 2), ''],
     ['x, y', `${fmt(PTS.x[selected], 0)}, ${fmt(PTS.y[selected], 0)}`, '']];
   if (PTS.area) facts.push(['Area', fmt(PTS.area[selected], 2), '%']);
+  for (const l of D.layers || []) {
+    const v = l.values[selected];
+    facts.push([l.key, l.kind === 'categorical' ? classLabel(l, v) + (l.share && l.share[selected] !== null ? `, ${fmt(l.share[selected], 0)}%` : '') : fmt(v), '']);
+  }
   for (const [k, v, u] of facts) { const sp = el('span', null, `${k} `); sp.append(el('b', null, v + (u ? ' ' + u : ''))); $('point-info').append(sp); }
   if (!D.series) { $('series-note').textContent = 'No downscaled series yet (outputs/downscaled/): run the downscaling step.'; $('csv').style.display = 'none'; return; }
   const a = el('span', null, `Point ${name}`); a.style.setProperty('--c', css('--s1'));
@@ -491,7 +529,12 @@ function renderTable() {
     ['slope', 'Slope (°)', true, i => PTS.slope[i], 1], ['aspect', 'Aspect (° from N)', true, i => PTS.aspect[i], 0],
     ['svf', 'Sky view', true, i => PTS.svf[i], 2]];
   if (PTS.area) cols.push(['area', 'Area (%)', true, i => PTS.area[i], 2]);
-  STATS.filter(s => s.group !== 'Terrain').forEach(s => cols.push([s.key, `${s.key} (${s.unit})`, true, i => s.values[i]]));
+  for (const s of STATS.filter(x => x.group !== 'Terrain')) {
+    if (s.kind === 'categorical') {
+      cols.push([s.key, s.key, false, i => classLabel(s, s.values[i])]);
+      if (s.share) cols.push([`${s.key}_share`, `${s.key} share (%)`, true, i => s.share[i], 0]);
+    } else cols.push([s.key, s.unit ? `${s.key} (${s.unit})` : s.key, true, i => s.values[i]]);
+  }
   const head = el('tr');
   for (const [key, label, num] of cols) {
     const th = el('th', { class: (num ? 'n ' : '') + 'sortable', scope: 'col' }, label + (sortKey === key ? (sortDir > 0 ? ' ▲' : ' ▼') : ''));

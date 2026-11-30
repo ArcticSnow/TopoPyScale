@@ -54,6 +54,7 @@ window.TPS_CONFIG = {
   "dem.epsg",
   "dem.horizon_increments",
   "dem.solar_position_method",
+  "dem.layers",
   "sampling.method",
   "sampling.points.csv_file",
   "sampling.points.name_column",
@@ -700,7 +701,7 @@ window.TPS_CONFIG = {
      "clusters"
     ]
    ],
-   "help": "(optional) .tif mask (0/1) on the DEM grid, relative to the project directory"
+   "help": "(optional) .tif mask (0/1) on the DEM grid, relative to the project directory, or the name of a categorical layer of dem.layers"
   },
   {
    "key": "sampling.toposub.clustering_groups",
@@ -723,7 +724,7 @@ window.TPS_CONFIG = {
      "clusters"
     ]
    ],
-   "help": "(optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid"
+   "help": "(optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid, or the name of a categorical layer of dem.layers"
   },
   {
    "key": "sampling.toposub.clustering_group_weights",
@@ -1412,6 +1413,21 @@ window.TPS_CONFIG = {
    "required": false,
    "when": null,
    "help": "(optional) folder of the DEM, relative to the project directory or absolute. Default inputs/dem/"
+  },
+  {
+   "key": "dem.layers",
+   "group": "Files and messages",
+   "essential": false,
+   "default": null,
+   "types": [
+    "dict"
+   ],
+   "choices": [],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": null,
+   "help": "(optional) extra rasters put on the DEM grid for the clustering and the points, e.g. {landcover: {file: inputs/dem/worldcover.tif, kind: categorical}} (see Features, Extra layers)"
   },
   {
    "key": "outputs.directory",

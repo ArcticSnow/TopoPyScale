@@ -184,12 +184,17 @@ def _era5_nodes(mp, extent, margin=0.25):
         return None
 
 
-def _view(extent, nodes, pad=0.04):
-    """Extent of the map drawn: the DEM and the ERA5 nodes around it, with a margin."""
+def _view(extent, nodes, pad=0.04, min_share=0.4):
+    """
+    Extent of the map drawn: the DEM and the ERA5 nodes around it, with a margin; the DEM alone when the nodes would
+    leave it less than min_share of the width or height (a domain much smaller than an ERA5 cell).
+    """
     x0, x1, y0, y1 = extent
     if nodes and nodes['x']:
-        x0, x1 = min(x0, min(nodes['x'])), max(x1, max(nodes['x']))
-        y0, y1 = min(y0, min(nodes['y'])), max(y1, max(nodes['y']))
+        vx0, vx1 = min(x0, min(nodes['x'])), max(x1, max(nodes['x']))
+        vy0, vy1 = min(y0, min(nodes['y'])), max(y1, max(nodes['y']))
+        if (x1 - x0) / (vx1 - vx0) >= min_share and (y1 - y0) / (vy1 - vy0) >= min_share:
+            x0, x1, y0, y1 = vx0, vx1, vy0, vy1
     dx, dy = (x1 - x0) * pad, (y1 - y0) * pad
     return [x0 - dx, x1 + dx, y0 - dy, y1 + dy]
 
@@ -268,6 +273,29 @@ def _series(mp, ds, points, weights, names=None, max_values=MAX_VALUES, block_va
     return map_stats, out
 
 
+def _layers(mp, pts):
+    """Extra layers (dem.layers) of the points, from the points file, with their kind and class labels."""
+    if pts is None or not mp._output_path('sampling').is_file():
+        return []
+    from TopoPyScale import dem_layers as dl
+    df = mp.points
+    names = [c for c in df.attrs.get('layers', []) if not c.endswith('_share')]
+    if not names:
+        return []
+    df = df.set_index(df.point_name.astype(str)).reindex(pts.index)
+    ds = mp.terrain if mp._output_path('dem_param').is_file() else None
+    out = []
+    for name in names:
+        kind = ds[name].attrs.get('layer_kind') if ds is not None and name in ds else 'continuous'
+        item = {'key': name, 'kind': kind, 'values': _list(df[name], 3), 'classes': {}, 'share': None}
+        if kind == 'categorical':
+            item['classes'] = {str(k): v for k, v in dl.classes(ds, name).items()}
+            if f'{name}_share' in df:
+                item['share'] = _list(df[f'{name}_share'], 1)
+        out.append(item)
+    return out
+
+
 def _checks(path):
     if not path.is_file():
         return None
@@ -325,7 +353,7 @@ def build(mp, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXELS):
                     'dem': str(c.dem.file), 'epsg': c.dem.epsg},
         'status': _status(mp), 'checks': _checks(c.outputs.path / 'physics_checks.csv'),
         'exports': _exports(c.outputs.path / EXPORT_RECORDS), 'map': None, 'era5': None, 'points': None,
-        'stats': [], 'series': None}
+        'stats': [], 'series': None, 'layers': []}
     data['config_file'], data['config'] = _config_text(mp)
     area = None
     if mp._output_path('dem_param').is_file():
@@ -347,6 +375,12 @@ def build(mp, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXELS):
     if pts.svf.notna().any():
         data['stats'].append({'key': 'svf', 'label': 'Sky view factor', 'unit': '', 'values': data['points']['svf'],
                               'group': 'Terrain'})
+    data['layers'] = _layers(mp, pts)
+    for layer in data['layers']:
+        label = f'{layer["key"]} (layer{", majority class" if layer["kind"] == "categorical" else ""})'
+        data['stats'].append({'key': layer['key'], 'label': label, 'unit': '', 'values': layer['values'],
+                              'group': 'Layers', 'kind': layer['kind'], 'classes': layer['classes'],
+                              'share': layer['share']})
     if ds_down is not None:
         stats, data['series'] = _series(mp, ds_down, pts, weights, points, max_values)
         data['stats'] += stats

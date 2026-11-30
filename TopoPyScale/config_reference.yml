@@ -57,6 +57,7 @@ dem:
   epsg: 32632                             # EPSG code of the DEM projection (projected, in metres)
   horizon_increments: 10                  # azimuth step of the horizons computed at the points, in degrees
   solar_position_method: nrel_numpy       # (optional) pvlib solar position method. Default nrel_numpy
+  layers: {}                              # (optional) extra rasters put on the DEM grid for the clustering and the points, e.g. {landcover: {file: inputs/dem/worldcover.tif, kind: categorical}} (see Features, Extra layers)
 
 #.....................................................................................................
 sampling:
@@ -75,8 +76,8 @@ sampling:
     n_clusters: 50                      # number of cluster to segment the DEM
     random_seed: 2                      # random seed for the K-mean clustering
     clustering_features: { 'x': 1, 'y': 1, 'elevation': 1, 'slope': 1, 'aspect_cos': 1, 'aspect_sin': 1, 'svf': 1 }  # features used in the clustering with their relative importance (multiplier after scaling)
-    clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory
-    clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid
+    clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory, or the name of a categorical layer of dem.layers
+    clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid, or the name of a categorical layer of dem.layers
     clustering_group_weights: inputs/dem/gr_wgths.csv   # (optional) .csv with columns group,weight: fraction of the clusters per group. Default: proportional to group area
 
 #.....................................................................................................

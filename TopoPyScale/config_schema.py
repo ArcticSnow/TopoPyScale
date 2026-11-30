@@ -91,6 +91,7 @@ SCHEMA = {
     'dem.epsg': Key(types=(int, str), required=True),
     'dem.horizon_increments': Key(10, NUMBER, minimum=1, maximum=180),
     'dem.solar_position_method': Key('nrel_numpy', (str,)),
+    'dem.layers': Key(None, (dict,)),
     # sampling
     'sampling.method': Key('toposub', (str,), choices=('toposub', 'cluster', 'clusters', 'points', 'point', 'grid')),
     'sampling.points.csv_file': Key(None, PATH, required=_points),
@@ -337,6 +338,10 @@ def _check(cfg):
     if isinstance(t_snow, NUMBER) and isinstance(t_rain, NUMBER) and not t_rain > t_snow:
         problems.append(f'{phase}.t_rain: {t_rain} must be above t_snow ({t_snow})')
     problems += _check_exports(_get(cfg, 'outputs.exports'))
+    from TopoPyScale import dem_layers
+    t = 'sampling.toposub'
+    problems += dem_layers.check(_get(cfg, 'dem.layers'), _get(cfg, f'{t}.clustering_features'),
+                                 _get(cfg, f'{t}.clustering_groups'), _get(cfg, f'{t}.clustering_mask'))
     problems += _check_variables(_get(cfg, 'outputs.variables'), _get(cfg, f'{phase}.method'))
     return problems
 

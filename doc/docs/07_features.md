@@ -256,9 +256,42 @@ With the example below, the elevation as a factor of 4 relative to other feature
 clustering_features: {'x':1, 'y':1, 'elevation':4, 'slope':1, 'aspect_cos':1, 'aspect_sin':1, 'svf':1}
 ```
 
-If you add new features specific to your project, be aware that all features are standardize using the `scikit-learn` function `StandardScaler()`. Other types of scaler not yet available.
+New features specific to your project are added as continuous [extra layers](#extra-layers). Be aware that all features are standardized using the `scikit-learn` function `StandardScaler()`. Other types of scaler not yet available.
 
 It is recommanded to keep the bare minimum variable: `x,y,elevation`.
+
+### Extra layers
+
+Rasters from other sources (land cover, glacier outlines, forest, canopy height, soil type...) can be added to the DEM stack, `ds_param.nc`, next to elevation, slope, aspect and sky view factor. They need not be on the grid of the DEM: each is reprojected onto it.
+
+```yaml
+dem:
+  layers:
+    landcover: {file: inputs/dem/esa_worldcover.tif, kind: categorical, classes: {10: tree cover, 30: grassland, 70: snow and ice, 80: water}}
+    canopy:    {file: inputs/dem/canopy_height.tif, kind: continuous}
+sampling:
+  toposub:
+    clustering_groups: landcover          # clusters never mix land-cover classes
+    clustering_features: {x: 1, y: 1, elevation: 1, slope: 1, aspect_cos: 1, aspect_sin: 1, svf: 1, canopy: 1}
+```
+
+| Key | Default | |
+|-----|---------|-|
+| `file` | required | the raster (GeoTIFF or any format rasterio reads), relative to the project directory, or in `inputs/dem/` |
+| `kind` | required | `categorical` (classes: land cover, glacier/no glacier, catchments) or `continuous` (a quantity: canopy height, debris thickness, soil depth) |
+| `resampling` | `mode` (categorical), `average` (continuous) | how the cells of the source covering a DEM cell make its value: the most frequent class, or the mean. Also `nearest`, `bilinear`, `cubic`, `min`, `max`, `med` |
+| `band` | 1 | band of a multi-band raster |
+| `nodata` | the raster's | a value to read as no data, if the raster does not say |
+| `classes` | none | labels of the classes of a categorical layer, `{code: label}`, shown in the report |
+
+A layer is used in the clustering by its name:
+
+- a **categorical** layer as `clustering_groups`: each class is clustered on its own, so no cluster mixes classes, with `clustering_group_weights` as for a groups file. Cells without data form their own group (`-1`). Or as `clustering_mask`: only the cells at 1 are clustered;
+- a **continuous** layer in `clustering_features`, scaled like the others. Cells where it has no data are not clustered (a warning gives their number). A categorical layer cannot be a feature: k-means would take its codes for quantities.
+
+Every point gets the value of every layer, in `mp.points` (`df_centroids.pck`): for a cluster, the most frequent class of its cells and the share of its area in that class (`landcover_share`, %), or the mean of a continuous layer; for a point of a csv or a DEM cell, the value of its cell. The [report](05_outputs.md#the-report) maps them and lists them in its table of points.
+
+In `ds_param.nc`, categorical layers are integers (`-1` for no data, class labels in the attribute `classes`), continuous ones floats. Each layer keeps a record of its file and settings: adding, changing or removing a layer redoes that layer only, not the slope or the sky view factor. The clusters are computed again when a layer they use changes (its file or its settings); when a layer only carried to the points changes, its values in the points are updated, and the clusters, horizons and downscaling are kept.
 
 ### Searching optimum number of clusters
 
@@ -278,11 +311,11 @@ This will compute the scores Within-Cluster-Sum-of-Squares (WCSS) Davies-Bouldin
 
 ### Masking
 
-While the input DEM is a raster file and have rectangular boundings, TPS allows to mask part of the DEM. The mask should be a GeoTiff of the same grid (same boundings) as the mains DEM. Pixels categorized as `1` will be considered for downscaling, the one as `0` will be ignored. This should be specified into the config file with the following: `clustering_mask: clustering/catchment_mask.tif` within the section `toposub`.
+While the input DEM is a raster file and have rectangular boundings, TPS allows to mask part of the DEM. The mask should be a GeoTiff of the same grid (same boundings) as the mains DEM. Pixels categorized as `1` will be considered for downscaling, the one as `0` will be ignored. This should be specified into the config file with the following: `clustering_mask: clustering/catchment_mask.tif` within the section `toposub`. The mask can also be a categorical [extra layer](#extra-layers), by its name: `clustering_mask: catchment`, in any projection and at any resolution.
 
 ### Groups
 
-The clustering can be defined in subgroups. This may be usefull for instance when one wants to split a watershed in different section (i.g. glacier, alpine, fan, lake, *etc.*). This can be done by creating a raster file of the same size and bounds as the DEM with an arbitrary set of integers. Each integers will define a group. The path to the raster file must be indicated in the config file as part of the `toposub` section as follow: `clustering_groups: clustering/groups.tif`.
+The clustering can be defined in subgroups. This may be usefull for instance when one wants to split a watershed in different section (i.g. glacier, alpine, fan, lake, *etc.*). This can be done by creating a raster file of the same size and bounds as the DEM with an arbitrary set of integers. Each integers will define a group. The path to the raster file must be indicated in the config file as part of the `toposub` section as follow: `clustering_groups: clustering/groups.tif`. The groups can also be a categorical [extra layer](#extra-layers), by its name (`clustering_groups: landcover`): it is then reprojected onto the DEM grid, and each point gets its class and the share of its area in it.
 
 Now one can set relative number of clusters per group. Default, it maintain cluster density per area homogenous across groups.
 

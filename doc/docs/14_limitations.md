@@ -59,7 +59,7 @@ Time grows with the number of points and time steps; memory with the size of a b
 
 ## Not handled
 
-- **Surface types.** Glaciers, forests and lakes are terrain like any other: no canopy effect on wind, radiation or snow, no roughness by type. Models of the exports may handle them.
+- **Surface types.** Glaciers, forests and lakes can be [extra layers](07_features.md#extra-layers): clusters then never mix them, and each point knows its class. But the downscaling treats them as terrain like any other: no canopy effect on wind, radiation or snow, no roughness by type. Models of the exports may handle them.
 - **Snow redistribution.** No transport of snow by wind or avalanches; precipitation falls where ERA5 puts it.
 - **DEM projection.** The DEM must be projected, in metres (e.g. UTM).
 - **Pressure levels.** The highest level fetched must be above the highest point: TopoPyScale stops with an error otherwise (by default the levels follow the DEM). There is no mode from surface fields only (ERA5-Land).

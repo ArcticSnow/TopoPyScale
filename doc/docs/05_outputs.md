@@ -129,7 +129,7 @@ Geotop is a hydrological model
 `mp.run()` ends by writing `report.html` in the outputs folder: one file holding its data and code, which opens in any browser without a server or a network, so it can be copied from a cluster and opened on a laptop. It shows the outputs that exist, from any step on (`topopyscale run --until sampling` then shows the clusters before the downscaling):
 
 - the project: period, points, ERA5 time step, variables, the TopoPyScale that made the outputs;
-- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, or the mean over the period of a downscaled variable (the total for precipitation, the snowfall share with `precip_phase`). With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM;
+- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, an [extra layer](07_features.md#extra-layers) (the three most extensive classes of a categorical one), or the mean over the period of a downscaled variable (the total for precipitation, the snowfall share with `precip_phase`). With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM;
 - for the point clicked, on the map or in the table: its terrain and its series (daily means up to 3 years, weekly up to 20, monthly beyond; precipitation cumulated), against the domain mean (clusters weighted by their area), with a csv download;
 - the table of the points, sortable; the state of the outputs (`mp.status()`); the physics checks; the exports; and the complete configuration (`reproduce.yml`).
 
