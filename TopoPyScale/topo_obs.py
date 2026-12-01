@@ -54,17 +54,18 @@ def get_metno_obs(sources, voi, start_date, end_date, client_id=os.getenv('FROST
             if r.status_code == 200:
                 data = json['data']
                 logger.info('-> got VOI: {}'.format(var))
-                df = pd.DataFrame()
+                rows = []
                 for i in range(len(data)):
                     row = pd.DataFrame(data[i]['observations']) # [:1] # raw data = [:1]; corrected = [1:]
                     row['referenceTime'] = data[i]['referenceTime']
                     row['sourceId'] = data[i]['sourceId']
-                    df = df.append(row)
+                    rows.append(row)
 
+                df = pd.concat(rows)
                 df = df.reset_index()
                 df = df[['elementId', 'value', 'qualityCode', 'referenceTime', 'sourceId', 'unit']].copy()
                 df['referenceTime'] = pd.to_datetime(df['referenceTime'])
-                df_out = df_out.append(df)
+                df_out = pd.concat([df_out, df])
             else:
                 raise ValueError('..... Error with variable {}! Returned status code {}'.format(var, r.status_code))
                 logger.info('..... Reason: %s' % json['error']['reason'])
