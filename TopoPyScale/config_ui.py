@@ -41,6 +41,8 @@ TOPOSUB = ('toposub', 'cluster', 'clusters')
 WHEN = {
     'sampling.toposub.': ('sampling.method', TOPOSUB),
     'sampling.points.': ('sampling.method', ('points', 'point')),
+    'sampling.toposub.fuzzy_exponent': ('sampling.toposub.mapping', ('fuzzy',)),
+    'sampling.toposub.fuzzy_neighbours': ('sampling.toposub.mapping', ('fuzzy',)),
     'toposcale.wind_downscaling.slope_weight': ('toposcale.wind_downscaling.terrain', ('liston_elder',)),
     'toposcale.wind_downscaling.curvature_weight': ('toposcale.wind_downscaling.terrain', ('liston_elder',)),
     'toposcale.wind_downscaling.curvature_length': ('toposcale.wind_downscaling.terrain', ('liston_elder',)),

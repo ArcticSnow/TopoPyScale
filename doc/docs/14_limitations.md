@@ -42,7 +42,7 @@ A cluster is downscaled once, at its centroid, and each pixel of the cluster tak
 | Precipitation, 3-month sum: RMSE (mm) | 35 | 27 | 21 | 15 |
 | Variance of the pixels explained: t, SW, LW, ws, tp | 43, 27, 51, 57, 62% | 69, 39, 73, 79, 78% | 84, 69, 85, 88, 86% | 92, 81, 93, 94, 93% |
 
-For scale, the 3-month means of the pixels range from −4.4 to −0.8 °C (standard deviation 0.61 °C) and from 12.8 to 50.3 W/m² of shortwave (standard deviation 5.2 W/m²). With 15 clusters, the shortwave of a pixel is barely better than the mean of the domain; it takes about 200 clusters to explain two thirds of its spread. More clusters cost little (next section). Clusters also give no spatial pattern within a class: a map of the clusters is a map of terrain classes, not a simulation of each pixel.
+For scale, the 3-month means of the pixels range from −4.4 to −0.8 °C (standard deviation 0.61 °C) and from 12.8 to 50.3 W/m² of shortwave (standard deviation 5.2 W/m²). With 15 clusters, the shortwave of a pixel is barely better than the mean of the domain; it takes about 200 clusters to explain two thirds of its spread. More clusters cost little (next section). With crisp mapping, the default, clusters also give no spatial pattern within a class: a map of the clusters is a map of terrain classes, not a simulation of each pixel, and it jumps where clusters meet. [Fuzzy mapping](07_features.md#crisp-or-fuzzy-mapping) (`sampling.toposub.mapping: fuzzy`) blends the nearest clusters of each cell: it removes the jumps and lowers these errors by 10 to 25 % from 50 clusters on (the hourly shortwave of 200 clusters mapped fuzzy matches 1000 mapped crisp).
 
 ## Speed and memory
 

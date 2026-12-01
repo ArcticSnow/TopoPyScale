@@ -293,6 +293,52 @@ Every point gets the value of every layer, in `mp.points` (`df_centroids.pck`): 
 
 In `ds_param.nc`, categorical layers are integers (`-1` for no data, class labels in the attribute `classes`), continuous ones floats. Each layer keeps a record of its file and settings: adding, changing or removing a layer redoes that layer only, not the slope or the sky view factor. The clusters are computed again when a layer they use changes (its file or its settings); when a layer only carried to the points changes, its values in the points are updated, and the clusters, horizons and downscaling are kept.
 
+### Crisp or fuzzy mapping
+
+The clusters are downscaled once each, then mapped back onto the DEM. By default the mapping is **crisp**: each cell takes the values of its cluster, so a map jumps where two clusters meet, even between neighbouring cells of nearly the same terrain. With **fuzzy** mapping, as in the original TopoSUB [@fiddes2012], each cell takes the weighted mean of its nearest clusters in the feature space of the clustering:
+
+$$v_{cell} = \sum_k u_k\, v_k, \qquad u_k \propto d_k^{-2/(M-1)}, \qquad \sum_k u_k = 1$$
+
+with $d_k$ the distance from the cell to the centroid of cluster $k$, in the scaled and weighted features of `clustering_features`, and $M > 1$ the fuzzy exponent: the larger, the smoother. Neighbouring cells of similar terrain get similar weights, so the jumps go, while the real gradients (a ridge, a break of slope) stay. With `clustering_groups`, only the clusters of a cell's group are its neighbours. The clusters, the points and the downscaling are the same: only the mapping changes, so switching it recomputes nothing but the memberships.
+
+```yaml
+sampling:
+  toposub:
+    mapping: fuzzy          # crisp (default) or fuzzy
+    fuzzy_exponent: 1.4     # M, as Fiddes and Gruber (2012) found best
+    fuzzy_neighbours: 8     # nearest clusters kept per cell
+```
+
+The memberships, the 8 nearest clusters of each cell and their weights, are computed after the clustering and kept in `outputs/memberships.nc` (`mp.memberships()`); 1 s for the 40 000 cells of Finse with 200 clusters. Maps of anything the points carry come from `mp.to_grid()`, crisp or fuzzy as configured, or as asked:
+
+```python
+grid = mp.to_grid('t')                                                  # mean air temperature over the period
+noon = mp.to_grid(mp.downscaled.SW.sel(time='2018-11-10 12:00'))        # shortwave on a date
+rain = mp.to_grid(mp.downscaled.tp.sum('time'), mapping='crisp')       # total precipitation, cluster by cluster
+snow = mp.to_grid(pd.Series(depth, index=names))                      # a model output per point
+```
+
+The [report](05_outputs.md#the-report) draws its maps the same way.
+
+How much it gains was measured at Finse (October to December 2018): 4000 random cells downscaled one by one, against the values the clusters give them (RMSE; 3-month means, totals for precipitation; script `doc/limitations/analyse_mapping.py`):
+
+| Clusters | Mapping | t (°C) | SW (W/m²) | SW hourly (W/m²) | LW (W/m²) | ws (m/s) | tp (mm) |
+|----------|---------|--------|-----------|------------------|-----------|----------|---------|
+| 15 | crisp | 0.46 | 4.47 | 15.5 | 2.78 | 1.31 | 35.3 |
+| 15 | fuzzy | 0.45 | 3.65 | 12.9 | 2.67 | 1.24 | 33.1 |
+| 50 | crisp | 0.34 | 4.09 | 14.7 | 2.05 | 0.93 | 27.3 |
+| 50 | fuzzy | 0.30 | 3.45 | 12.3 | 1.79 | 0.76 | 23.5 |
+| 200 | crisp | 0.25 | 2.93 | 11.6 | 1.52 | 0.70 | 21.2 |
+| 200 | fuzzy | 0.21 | 2.59 | 9.8 | 1.26 | 0.56 | 18.2 |
+| 1000 | crisp | 0.17 | 2.28 | 9.3 | 1.02 | 0.48 | 15.1 |
+| 1000 | fuzzy | 0.13 | 1.74 | 7.3 | 0.80 | 0.38 | 12.6 |
+
+From 50 clusters on, fuzzy mapping lowers every error by 10 to 25 %: 200 clusters mapped fuzzy give the hourly shortwave of 1000 mapped crisp. With very few clusters there is little to blend between. $M = 1.4$ was the best overall; $M = 2$ blurs too much with few clusters.
+
+Two alternatives were tested and not kept. Membership probabilities of Gaussians fitted to the clusters barely smooth (1.1 to 1.3 clusters share a cell, against 2.6 with $M = 1.4$), and gain less. A Gaussian mixture instead of k-means for the clustering places its components along slope and aspect rather than elevation: cells sit 55 to 90 % further in elevation from their point (RMSE 112 m against 59 m with 200 clusters), temperature, longwave, wind and precipitation are worse, and fitting takes minutes instead of seconds (154 s for 200 components, 784 s and 2.3 GB for 1000).
+
+Mind the size of the memberships on large DEMs: they are computed in memory, 8 bytes per cell and neighbour, so 2.3 GB for 6000 × 6000 cells with 8 neighbours (less on disk, compressed). `fuzzy_neighbours: 4` halves it; the nearest four clusters hold 90 % of the weight at $M = 1.4$.
+
 ### Searching optimum number of clusters
 
 There are no clear cut method to decide the ideal number of clusters. However there exists a number of technics to find a compromise between a sufficiently fine segmentation and the lowest number of clusters (less computation). These methods are implemented `Topo_sub`. It includes a method to search for the optimal number of clusters: `search_optimum_number_of_clusters()`. This may be used in the following manner:
@@ -307,7 +353,9 @@ mp.compute_dem_param()
 df = mp.search_optimum_number_of_clusters(cluster_range=np.arange(100,1000,50),plot=False)
 ```
 
-This will compute the scores Within-Cluster-Sum-of-Squares (WCSS) Davies-Bouldin, Calinski-Harabasz, and the RMSE between the original DEM elevation and the clustered DEM elevation. Any of these may be used to decide of an appropriate number of clusters  
+This will compute the scores Within-Cluster-Sum-of-Squares (WCSS) Davies-Bouldin, Calinski-Harabasz, and the RMSE between the original DEM elevation and the clustered DEM elevation. Any of these may be used to decide of an appropriate number of clusters.
+
+These scores measure the clustering, not the downscaled variables. To choose on the error of the variables you care about, downscale a few thousand cells one by one and compare them with the clusters, crisp and fuzzy, as above (a tutorial doing this is on the [gallery wish list](15_gallery.md#wish-list)).
 
 ### Masking
 

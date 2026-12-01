@@ -14,3 +14,4 @@ python run_one.py st_liston "{$P, \"toposcale.wind_downscaling.terrain\": \"list
 python run_one.py st_redcapp "{$P, \"toposcale.surface_effect.method\": \"redcapp\", \"toposcale.surface_effect.allow_partial_window\": true}"
 python analyse_clusters.py
 python analyse_station.py
+python analyse_mapping.py

@@ -617,6 +617,8 @@ class Topoclass(object):
         for step in steps:
             logger.info(f'===== {step}')
             actions[step]()
+            if step == 'sampling' and self._fuzzy():
+                self.memberships()
         if self.config.outputs.report:
             try:
                 self.report()
@@ -1099,6 +1101,130 @@ class Topoclass(object):
             self.toposub.df_centroids.to_pickle(fname)
             logger.info(f'---> Centroids file {self.config.outputs.file.df_centroids} saved')
             self._note_output('sampling')
+
+    MEMBERSHIPS = 'memberships.nc'
+
+    def _fuzzy(self):
+        """Whether the clusters are mapped onto the DEM by fuzzy membership (sampling.toposub.mapping)."""
+        t = self.config.sampling.toposub
+        return self._is_toposub() and str(t.mapping or 'crisp').lower() == 'fuzzy'
+
+    def _is_toposub(self):
+        return str(self.config.sampling.method).lower() in ('toposub', 'cluster', 'clusters')
+
+    def memberships(self, exponent=None, neighbours=None):
+        """
+        Fuzzy membership of the DEM cells to the clusters (topo_sub.fuzzy_memberships): for each cell, the point_ind
+        of its nearest clusters in the feature space of the clustering, and weights summing to 1. Kept in
+        outputs/memberships.nc, computed again when the clusters, the features, the exponent or the number of
+        neighbours change; never part of the clusters, so changing them recomputes nothing else.
+
+        Args:
+            exponent (float): fuzzy exponent M > 1. Default sampling.toposub.fuzzy_exponent (1.4)
+            neighbours (int): clusters per cell. Default sampling.toposub.fuzzy_neighbours (8)
+
+        Returns:
+            dataset: member_ind and member_weight (y, x, neighbour)
+        """
+        if not self._is_toposub():
+            raise ValueError('Fuzzy memberships are for clusters (sampling.method: toposub)')
+        t = self.config.sampling.toposub
+        settings = {'exponent': float(exponent or t.fuzzy_exponent or 1.4),
+                    'neighbours': int(neighbours or t.fuzzy_neighbours or 8),
+                    'features': dict(t.clustering_features)}
+        if not self._output_path('sampling').is_file():
+            raise FileNotFoundError('No clusters yet: run the sampling step first (mp.run(until=\'sampling\'))')
+        expected = pv.record('memberships', settings, {'sampling': pv.signature(self._saved('sampling'))})
+        fname = self.config.outputs.path / self.MEMBERSHIPS
+        if fname.is_file():
+            with xr.open_dataset(fname) as ds:
+                if pv.same(pv.loads(ds.attrs.get(pv.ATTR)), expected):
+                    return ds.load()
+        logger.info(f'---> Fuzzy memberships of the cells (M = {settings["exponent"]}, '
+                    f'{settings["neighbours"]} clusters per cell)')
+        ind, wt = ts.fuzzy_memberships(self.terrain, self.points, settings['features'],
+                                       exponent=settings['exponent'], neighbours=settings['neighbours'])
+        ds = xr.Dataset({'member_ind': (('y', 'x', 'neighbour'), ind), 'member_weight': (('y', 'x', 'neighbour'), wt)},
+                        coords={'y': self.terrain.y, 'x': self.terrain.x},
+                        attrs={pv.ATTR: pv.dumps(expected),
+                               'description': 'fuzzy membership of the DEM cells to the clusters: point_ind of the '
+                                              'nearest clusters and weights (Fiddes and Gruber, 2012)'})
+        ds['member_ind'].attrs = {'long_name': 'point_ind of the cluster', 'missing': -1}
+        ds['member_weight'].attrs = {'long_name': 'weight of the cluster in the cell', 'units': '1'}
+        tmp = fname.with_name(fname.name + '.part')
+        ds.to_netcdf(tmp, encoding={v: {'zlib': True, 'complevel': 4} for v in ds.data_vars})
+        os.replace(tmp, fname)
+        return ds
+
+    def to_grid(self, data, mapping=None):
+        """
+        Values of the clusters on the DEM grid: crisp, each cell takes the value of its cluster, or fuzzy, the
+        weighted mean of its nearest clusters (memberships()), as sampling.toposub.mapping says or mapping.
+
+        Args:
+            data: values of the points: a DataArray with a point_name dimension (other dimensions are kept, e.g. a
+                few time steps), a pandas Series indexed by point name, or the name of a variable of the downscaled
+                store (its mean over the period)
+            mapping (str): 'crisp' or 'fuzzy'. Default sampling.toposub.mapping
+
+        Returns:
+            DataArray: (other dimensions, y, x), NaN outside the clustered cells
+
+        Example:
+
+        ```python
+        mp.to_grid('t')                                             # mean air temperature
+        mp.to_grid(mp.downscaled.SW.sel(time='2018-11-10 12:00'))   # shortwave at noon
+        mp.to_grid(mp.downscaled.tp.sum('time'), mapping='crisp')   # total precipitation, cluster by cluster
+        ```
+        """
+        if not self._is_toposub():
+            raise ValueError('to_grid maps clusters onto the DEM (sampling.method: toposub)')
+        mapping = str(mapping or self.config.sampling.toposub.mapping or 'crisp').lower()
+        if mapping not in ('crisp', 'fuzzy'):
+            raise ValueError(f'mapping {mapping!r}: crisp or fuzzy')
+        pts = self.points
+        names = pts.point_name.astype(str).values
+        if isinstance(data, str):
+            data = self.downscaled[data].mean('time')
+        elif isinstance(data, pd.Series):
+            data = xr.DataArray(data.values, dims='point_name', coords={'point_name': data.index.astype(str)})
+        if 'point_name' not in data.dims:
+            raise ValueError(f'data needs a point_name dimension, not {data.dims}')
+        data = data.assign_coords(point_name=[str(p) for p in data.point_name.values]).sel(point_name=names)
+        other = [d for d in data.dims if d != 'point_name']
+        values = np.asarray(data.transpose('point_name', *other).values, dtype='float64').reshape(len(names), -1)
+        lut = np.full(int(pts.point_ind.max()) + 2, -1, dtype='int64')
+        lut[pts.point_ind.astype(int).values] = np.arange(len(names))
+
+        def rows(ind):
+            ind = np.asarray(ind)
+            ok = np.isfinite(ind.astype('float64')) & (ind >= 0) & (ind < lut.size - 1)
+            return np.where(ok, lut[np.where(ok, ind, -1).astype('int64')], -1)
+
+        ds = self.terrain
+        if mapping == 'crisp':
+            r = rows(ds['point_ind'].transpose('y', 'x').values)
+            out = np.where((r >= 0)[..., None], values[np.maximum(r, 0)], np.nan)
+        else:
+            m = self.memberships()
+            r = rows(m.member_ind.values)
+            w = m.member_weight.values.astype('float64')
+            num = np.zeros(r.shape[:2] + (values.shape[1],))
+            den = np.zeros_like(num)
+            for j in range(r.shape[2]):
+                v = np.where((r[..., j] >= 0)[..., None], values[np.maximum(r[..., j], 0)], np.nan)
+                ok = np.isfinite(v)
+                num += np.where(ok, v, 0.) * w[..., j, None]
+                den += ok * w[..., j, None]
+            with np.errstate(invalid='ignore', divide='ignore'):
+                out = np.where(den > 0, num / den, np.nan)
+        out = out.reshape(out.shape[:2] + tuple(data.sizes[d] for d in other))
+        grid = xr.DataArray(out, dims=('y', 'x', *other), coords={'y': ds.y, 'x': ds.x,
+                            **{c: data[c] for c in data.coords if c != 'point_name' and
+                               set(data[c].dims) <= set(other)}},
+                            name=data.name, attrs={**data.attrs, 'mapping': mapping})
+        return grid.transpose(*other, 'y', 'x')
 
     def _layer_values(self):
         """

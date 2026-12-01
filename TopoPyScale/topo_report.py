@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 FILE = 'report.html'
 TEMPLATE = Path(__file__).with_name('report_template.html')
 MAP_PIXELS = 700            # longest side of the map, in cells of the reduced DEM
+FUZZY_PIXELS = 450          # the same with fuzzy mapping, whose cells carry their nearest clusters
+FUZZY_NEIGHBOURS = 4        # nearest clusters of a cell kept in the report (most of the weight)
 # values of the maps over time (points x steps x variables); a third of it more for the finer series of some points,
 # and a third for the diurnal cycle
 MAX_VALUES = 3_000_000
@@ -127,8 +129,14 @@ def _points(mp, ds_down):
     return out
 
 
-def _map(ds_param, points, max_pixels=MAP_PIXELS):
-    """Reduced DEM: hillshade, point of each cell (clusters), extent; area of each point (pixels per cluster)."""
+def _map(ds_param, points, max_pixels=MAP_PIXELS, memberships=None):
+    """
+    Reduced DEM: hillshade, point of each cell (clusters), extent; area of each point (pixels per cluster). With fuzzy
+    memberships, the nearest clusters of each cell and their weights too, and the area of a point is the sum of its
+    weights over the cells.
+    """
+    if memberships is not None:
+        max_pixels = min(max_pixels, FUZZY_PIXELS)
     elev = ds_param['elevation']
     elev = elev.isel(band=0, drop=True) if 'band' in elev.dims else elev
     if elev.y.values[0] < elev.y.values[-1]:
@@ -161,6 +169,22 @@ def _map(ds_param, points, max_pixels=MAP_PIXELS):
         if counts.sum():
             area = 100 * counts / counts.sum()
         out['labels'] = _b64(idx[::stride, ::stride].astype('int32'))
+        if memberships is not None:
+            mi = memberships.member_ind.sel(y=elev.y, x=elev.x).values
+            mw = memberships.member_weight.sel(y=elev.y, x=elev.x).values.astype('float64')
+            rows = np.where(mi >= 0, lut[np.where(mi >= 0, mi, lut.size - 1)], -1)
+            mw = np.where(rows >= 0, mw, 0.)
+            share = np.bincount(rows[rows >= 0], weights=mw[rows >= 0], minlength=len(points))
+            if share.sum():
+                area = 100 * share / share.sum()
+            k = min(FUZZY_NEIGHBOURS, mi.shape[-1])
+            rows, mw = rows[::stride, ::stride, :k], mw[::stride, ::stride, :k]
+            total = mw.sum(-1, keepdims=True)
+            q = np.where(total > 0, np.round(255 * mw / np.where(total > 0, total, 1)), 0).astype('uint8')
+            itype = 'u2' if len(points) < 65535 else 'i4'
+            rows = np.where(rows >= 0, rows, 65535 if itype == 'u2' else -1).astype(itype)
+            out['fuzzy'] = {'k': int(k), 'itype': itype, 'ind': _b64(rows), 'weight': _b64(q),
+                            'exponent': memberships.attrs.get('exponent')}
     return out, area
 
 
@@ -451,7 +475,17 @@ def build(mp, points=None, max_values=MAX_VALUES, max_pixels=MAP_PIXELS):
     area = None
     if mp._output_path('dem_param').is_file():
         ds_param = mp.terrain
-        data['map'], area = _map(ds_param, pts, max_pixels)
+        members = None
+        if pts is not None and mp._fuzzy() and 'point_ind' in ds_param:
+            try:
+                members = mp.memberships()
+            except Exception as e:
+                logger.warning(f'report: no fuzzy memberships ({type(e).__name__}: {e}): crisp map')
+        data['map'], area = _map(ds_param, pts, max_pixels, members)
+        if members is not None:
+            t = mp.config.sampling.toposub
+            data['map']['fuzzy'].update(exponent=float(t.fuzzy_exponent or 1.4),
+                                        neighbours=int(t.fuzzy_neighbours or 8))
         data['era5'] = _era5_nodes(mp, data['map']['extent'])
         data['map']['view'] = _view(data['map']['extent'], data['era5'])
     if pts is None:

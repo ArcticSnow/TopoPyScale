@@ -90,6 +90,68 @@ def inverse_scale_df(df_scaled,
     return df_inv
 
 
+def fuzzy_memberships(ds_param, df_centroids, features, exponent=1.4, neighbours=8, block=500_000):
+    """
+    Fuzzy membership of the DEM cells to the clusters (Fiddes and Gruber, 2012, Sect. 2.2): each clustered cell takes
+    its `neighbours` nearest cluster centroids, in the scaled feature space of the clustering, with weights
+    proportional to d^(-2/(M-1)), d the distance and M the fuzzy exponent, summing to 1. With clustering groups,
+    only the clusters of the cell's group are its neighbours. The scaling is that of the clustering: standardized
+    over the cells of the group, times the feature weights.
+
+    Args:
+        ds_param (dataset): DEM parameters with the cluster map point_ind (and cluster_group if groups were used)
+        df_centroids (dataframe): the clusters, with point_ind and the features
+        features (dict): clustering features and their weights (sampling.toposub.clustering_features)
+        exponent (float): fuzzy exponent M > 1. Larger: smoother (1.4 in Fiddes and Gruber, 2012)
+        neighbours (int): clusters kept per cell
+        block (int): cells processed at a time
+
+    Returns:
+        (array, array): point_ind of the neighbours of each cell (y, x, neighbours), -1 where none, and their
+        weights (0 where none)
+    """
+    from sklearn.neighbors import NearestNeighbors
+    if exponent <= 1:
+        raise ValueError(f'fuzzy exponent {exponent}: it must be above 1')
+    names = list(features)
+    label_map = ds_param['point_ind'].transpose('y', 'x')
+    ny, nx = label_map.shape
+    yy, xx = np.meshgrid(ds_param.y.values, ds_param.x.values, indexing='ij')
+    columns = []
+    for f in names:
+        if f in ('x', 'y'):
+            columns.append((xx if f == 'x' else yy).ravel().astype('float64'))
+        else:
+            columns.append(np.asarray(ds_param[f].transpose('y', 'x').values, dtype='float64').ravel())
+    X = np.column_stack(columns)
+    label = np.asarray(label_map.values).ravel()
+    label = np.where(np.isfinite(label.astype('float64')), label, -1).astype('int64')
+    group = (np.asarray(ds_param['cluster_group'].transpose('y', 'x').values).ravel() if 'cluster_group' in ds_param
+             else np.zeros(label.size))
+    weights = np.array([features[f] for f in names], dtype='float64')
+    centroids = df_centroids.set_index(df_centroids.point_ind.astype(int))
+    k = int(neighbours)
+    ind = np.full((label.size, k), -1, dtype='int32')
+    wt = np.zeros((label.size, k), dtype='float32')
+    clustered = label >= 0
+    for g in np.unique(group[clustered]):
+        cells = np.flatnonzero(clustered & (group == g))
+        pids = np.unique(label[cells])
+        pids = pids[np.isin(pids, centroids.index)]
+        scaler = StandardScaler().fit(X[cells])
+        nn = NearestNeighbors(n_neighbors=min(k, pids.size)).fit(scaler.transform(centroids.loc[pids, names].values)
+                                                                  * weights)
+        for a in range(0, cells.size, block):
+            c = cells[a:a + block]
+            d, j = nn.kneighbors(scaler.transform(X[c]) * weights)
+            # d^(-2/(M-1)) in logarithms, so that a cell on a centroid (d = 0) or a small M do not overflow
+            logu = -2. / (exponent - 1.) * np.log(np.maximum(d, 1e-12))
+            u = np.exp(logu - logu.max(axis=1, keepdims=True))
+            ind[c, :j.shape[1]] = pids[j]
+            wt[c, :j.shape[1]] = u / u.sum(axis=1, keepdims=True)
+    return ind.reshape(ny, nx, k), wt.reshape(ny, nx, k)
+
+
 def kmeans_clustering(df_param,
                       n_clusters=100,
                       features={'x': 1, 'y': 1, 'elevation': 4, 'slope': 1, 'aspect_cos': 1, 'aspect_sin': 1, 'svf': 1},

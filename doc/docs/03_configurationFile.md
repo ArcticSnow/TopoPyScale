@@ -115,6 +115,9 @@ sampling:
     clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory, or the name of a categorical layer of dem.layers
     clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid, or the name of a categorical layer of dem.layers
     clustering_group_weights: inputs/dem/gr_wgths.csv   # (optional) .csv with columns group,weight: fraction of the clusters per group. Default: proportional to group area
+    mapping: crisp                      # (optional) how the clusters map onto the DEM: crisp (each cell takes its cluster) or fuzzy (weighted mean of its nearest clusters, smooth across cluster boundaries). Default crisp
+    fuzzy_exponent: 1.4                 # (optional) fuzzy only: exponent M > 1 of the weights d^(-2/(M-1)); larger is smoother. Default 1.4
+    fuzzy_neighbours: 8                 # (optional) fuzzy only: nearest clusters kept per cell. Default 8
 
 #.....................................................................................................
 toposcale:
@@ -243,6 +246,9 @@ The former keys `parallelization.downscaling_method` and `parallelization.settin
 | clustering_mask     | inputs/dem/catchment_mask.tif                                                     | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` mask (pixels at 1 are used, 0 ignored), relative to the project directory or absolute. Same grid and resolution as the DEM. Or the name of a categorical layer of `dem.layers`, in any projection and resolution |
 | clustering_groups   | inputs/dem/VEG_CODE.tif                                                           | no (only used if method is `toposub`)       | `*.tif`                                 | `.tif` of integer groups to split the clustering into (e.g. vegetation codes 1-9), relative to the project directory or absolute. Same grid and resolution as the DEM. Or the name of a categorical layer of `dem.layers` (see [Extra layers](07_features.md#extra-layers)) |
 | clustering_group_weights | inputs/dem/gr_weights.csv                                                    | no (only used with `clustering_groups`)     | `*.csv`                                 | `.csv` with the columns `group,weight` (or `weights`): fraction of the clusters given to each group, summing to 1. Each group gets ceil(n_clusters × weight) clusters. Default: proportional to the group area. See [Groups](07_features.md#groups) |
+| mapping | crisp | no | crisp, fuzzy | how the clusters map onto the DEM (`mp.to_grid()`, the report): `crisp`, each cell takes the values of its cluster; `fuzzy`, the weighted mean of its nearest clusters in the feature space, which removes the jumps at cluster boundaries and lowers the error (see [Crisp or fuzzy mapping](07_features.md#crisp-or-fuzzy-mapping)). Changes no cluster |
+| fuzzy_exponent | 1.4 | no | > 1 | `fuzzy` only: exponent M of the weights d^(-2/(M-1)), d the distance to a cluster in the scaled feature space. Larger is smoother |
+| fuzzy_neighbours | 8 | no | ≥ 1 | `fuzzy` only: nearest clusters kept per cell (of its group with `clustering_groups`) |
 
 ### Toposcale
 

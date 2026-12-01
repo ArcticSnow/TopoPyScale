@@ -103,6 +103,9 @@ SCHEMA = {
     'sampling.toposub.clustering_mask': Key(None, PATH),
     'sampling.toposub.clustering_groups': Key(None, PATH),
     'sampling.toposub.clustering_group_weights': Key(None, PATH),
+    'sampling.toposub.mapping': Key('crisp', (str,), choices=('crisp', 'fuzzy')),
+    'sampling.toposub.fuzzy_exponent': Key(1.4, NUMBER, minimum=1.01),
+    'sampling.toposub.fuzzy_neighbours': Key(8, (int,), minimum=1),
     # toposcale
     'toposcale.interpolation_method': Key('idw', (str,), choices=('idw', 'linear')),
     'toposcale.LW_terrain_contribution': Key(False, (bool,)),

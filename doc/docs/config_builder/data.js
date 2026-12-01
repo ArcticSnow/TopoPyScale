@@ -65,6 +65,9 @@ window.TPS_CONFIG = {
   "sampling.toposub.clustering_mask",
   "sampling.toposub.clustering_groups",
   "sampling.toposub.clustering_group_weights",
+  "sampling.toposub.mapping",
+  "sampling.toposub.fuzzy_exponent",
+  "sampling.toposub.fuzzy_neighbours",
   "toposcale.interpolation_method",
   "toposcale.LW_terrain_contribution",
   "toposcale.LW_terrain_temperature",
@@ -748,6 +751,72 @@ window.TPS_CONFIG = {
     ]
    ],
    "help": "(optional) .csv with columns group,weight: fraction of the clusters per group. Default: proportional to group area"
+  },
+  {
+   "key": "sampling.toposub.mapping",
+   "group": "Clustering",
+   "essential": false,
+   "default": "crisp",
+   "types": [
+    "str"
+   ],
+   "choices": [
+    "crisp",
+    "fuzzy"
+   ],
+   "minimum": null,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "sampling.method",
+    [
+     "toposub",
+     "cluster",
+     "clusters"
+    ]
+   ],
+   "help": "(optional) how the clusters map onto the DEM: crisp (each cell takes its cluster) or fuzzy (weighted mean of its nearest clusters, smooth across cluster boundaries). Default crisp"
+  },
+  {
+   "key": "sampling.toposub.fuzzy_exponent",
+   "group": "Clustering",
+   "essential": false,
+   "default": 1.4,
+   "types": [
+    "int",
+    "float"
+   ],
+   "choices": [],
+   "minimum": 1.01,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "sampling.toposub.mapping",
+    [
+     "fuzzy"
+    ]
+   ],
+   "help": "(optional) fuzzy only: exponent M > 1 of the weights d^(-2/(M-1)); larger is smoother. Default 1.4"
+  },
+  {
+   "key": "sampling.toposub.fuzzy_neighbours",
+   "group": "Clustering",
+   "essential": false,
+   "default": 8,
+   "types": [
+    "int"
+   ],
+   "choices": [],
+   "minimum": 1,
+   "maximum": null,
+   "required": false,
+   "when": [
+    "sampling.toposub.mapping",
+    [
+     "fuzzy"
+    ]
+   ],
+   "help": "(optional) fuzzy only: nearest clusters kept per cell. Default 8"
   },
   {
    "key": "toposcale.LW_terrain_contribution",

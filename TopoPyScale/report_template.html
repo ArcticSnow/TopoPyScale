@@ -339,13 +339,16 @@ function current() {
 
 // ------------------------------------------------------------------------------------------------ map
 const M = D.map;
-let shadeImg = null, labels = null, shade = null;
+let shadeImg = null, labels = null, shade = null, FZ = null;
 if (!M) {
   $('map-section').querySelector('.map-wrap').replaceWith(el('p', { class: 'note' }, 'No DEM parameters yet (outputs/ds_param.nc): run the dem_param step.'));
   $('stat').disabled = true;
 } else {
   shade = new Uint8Array(bytes(M.shade));
   labels = M.labels ? new Int32Array(bytes(M.labels)) : null;
+  // fuzzy mapping: the nearest clusters of each cell (point index, 65535 or -1: none) and their weights (/255)
+  if (M.fuzzy) FZ = { k: M.fuzzy.k, ind: M.fuzzy.itype === 'u2' ? new Uint16Array(bytes(M.fuzzy.ind)) : new Int32Array(bytes(M.fuzzy.ind)),
+                      w: new Uint8Array(bytes(M.fuzzy.weight)), none: M.fuzzy.itype === 'u2' ? 65535 : -1 };
   shadeImg = document.createElement('canvas'); shadeImg.width = M.width; shadeImg.height = M.height;
   const groups = {};
   STATS.forEach((s, i) => { (groups[s.group] = groups[s.group] || []).push([s, i]); });
@@ -358,8 +361,9 @@ if (!M) {
   statIndex = first >= 0 ? first : 0;
   $('stat').value = statIndex;
   if (!D.era5) $('nodes').parentElement.style.display = 'none';
-  $('map-note').textContent = (labels
-    ? 'Each cell takes the colour of its cluster, shaded by the relief. Click a cluster for its series.'
+  $('map-note').textContent = (FZ
+    ? `Fuzzy mapping: each cell is the weighted mean of its nearest clusters (the ${FZ.k} nearest here; ${M.fuzzy.neighbours} in mp.to_grid(), exponent ${M.fuzzy.exponent}), shaded by the relief; categorical layers show the cluster of each cell. Click a cell for the series of its cluster.`
+    : labels ? 'Each cell takes the colour of its cluster, shaded by the relief. Click a cluster for its series.'
     : 'Click a point for its series.');
   if (D.era5) {
     const [v0, v1, v2, v3] = M.view || M.extent;
@@ -378,9 +382,15 @@ function paintBase() {
     if (v !== null && v !== undefined && !Number.isNaN(v)) { const c = sc.color(v); col[3 * p] = c[0]; col[3 * p + 1] = c[1]; col[3 * p + 2] = c[2]; }
   }
   const ctx = shadeImg.getContext('2d'), img = ctx.createImageData(M.width, M.height), d = img.data;
+  const fuzzy = FZ && cur && !sc.categorical;
+  const vals = fuzzy ? Float64Array.from({ length: N }, (_, p) => { const v = cur.value(p); return v === null || v === undefined ? NaN : v; }) : null;
   for (let i = 0; i < shade.length; i++) {
     const relief = 0.55 + 0.45 * shade[i] / 255, p = labels ? labels[i] : -1;
-    const r = p >= 0 ? col[3 * p] : 205, g = p >= 0 ? col[3 * p + 1] : 205, b = p >= 0 ? col[3 * p + 2] : 205;
+    let r = 205, g = 205, b = 205;
+    if (fuzzy && p >= 0) {
+      const v = cellValue(i, vals);
+      if (!Number.isNaN(v)) { const c = sc.color(v); r = c[0]; g = c[1]; b = c[2]; }
+    } else if (p >= 0) { r = col[3 * p]; g = col[3 * p + 1]; b = col[3 * p + 2]; }
     d[4 * i] = r * relief; d[4 * i + 1] = g * relief; d[4 * i + 2] = b * relief; d[4 * i + 3] = 255;
   }
   ctx.putImageData(img, 0, 0);
@@ -397,6 +407,17 @@ function paintBase() {
     if (!sc.clamped && (sc.from !== sc.lo || sc.to !== sc.hi)) lg.append(el('span', null, `values ${fmt(sc.lo)} to ${fmt(sc.hi)}`));
     if (sc.clamped) lg.append(el('span', null, mode === 'date' ? 'same scale for every date' : 'same scale for every hour'));
   }
+}
+// the value of a cell with fuzzy mapping: the weighted mean of its nearest clusters that have one
+function cellValue(i, vals) {
+  let num = 0, den = 0;
+  for (let j = 0; j < FZ.k; j++) {
+    const p = FZ.ind[i * FZ.k + j], w = FZ.w[i * FZ.k + j];
+    if (p === FZ.none || !w) continue;
+    const v = vals[p];
+    if (!Number.isNaN(v)) { num += w * v; den += w; }
+  }
+  return den > 0 ? num / den : NaN;
 }
 let view = null;   // canvas transform: x, y (DEM coordinates) to pixels
 function drawMap() {
@@ -442,15 +463,17 @@ function nodeAt(ev) {
   D.era5.x.forEach((x, k) => { const du = view.px(x) - u, dv = view.py(D.era5.y[k]) - v, d = du * du + dv * dv; if (d < dmin) { dmin = d; best = k; } });
   return best;
 }
+function cellAt(ev) {
+  if (!view || !labels) return -1;
+  const rect = $('map').getBoundingClientRect(), u = ev.clientX - rect.left, v = ev.clientY - rect.top;
+  const [x0, x1, y0, y1] = M.extent, X = view.x(u), Y = view.y(v);
+  const i = Math.floor((y1 - Y) / (y1 - y0) * M.height), j = Math.floor((X - x0) / (x1 - x0) * M.width);
+  return i < 0 || j < 0 || i >= M.height || j >= M.width ? -1 : i * M.width + j;
+}
 function pointAt(ev) {
   if (!view || !N) return -1;
   const rect = $('map').getBoundingClientRect(), u = ev.clientX - rect.left, v = ev.clientY - rect.top;
-  if (labels) {
-    const [x0, x1, y0, y1] = M.extent, X = view.x(u), Y = view.y(v);
-    const i = Math.floor((y1 - Y) / (y1 - y0) * M.height), j = Math.floor((X - x0) / (x1 - x0) * M.width);
-    if (i < 0 || j < 0 || i >= M.height || j >= M.width) return -1;
-    return labels[i * M.width + j];
-  }
+  if (labels) { const c = cellAt(ev); return c < 0 ? -1 : labels[c]; }
   let best = -1, dmin = 12 * 12;
   PTS.x.forEach((x, k) => { const du = view.px(x) - u, dv = view.py(PTS.y[k]) - v, d = du * du + dv * dv; if (d < dmin) { dmin = d; best = k; } });
   return best;
@@ -471,12 +494,19 @@ if (M) {
           ? classLabel(s, v) + (s.share && s.share[p] !== null ? `, ${fmt(s.share[p], 0)}% of the cluster` : '')
           : `${fmt(v)}${cur.unit ? ' ' + cur.unit : ''}`;
         r.append(el('strong', null, text), el('span', null, cur.when || (s.kind === 'categorical' ? s.key : s.label))); tip.append(r);
+        const c = cellAt(ev);
+        if (FZ && c >= 0 && !cur.scale.categorical) {
+          const vals = Float64Array.from({ length: N }, (_, q) => { const x = cur.value(q); return x === null || x === undefined ? NaN : x; });
+          const rf = el('div', { class: 'row' });
+          rf.append(el('strong', null, `${fmt(cellValue(c, vals))}${cur.unit ? ' ' + cur.unit : ''}`), el('span', null, 'this cell (fuzzy)'));
+          tip.append(rf);
+        }
       }
       tip.append(el('div', null, `${fmt(PTS.elevation[p], 0)} m${PTS.area ? ` · ${fmt(PTS.area[p], 2)}% of the area` : ''}`));
     }
     const rect = $('map').getBoundingClientRect();
     tip.style.display = 'block';
-    let left = ev.clientX - rect.left + 14; if (left + tip.offsetWidth > rect.width) left -= tip.offsetWidth + 28;
+    let left = ev.clientX - rect.left + 14; if (left + tip.offsetWidth > rect.width) left = Math.max(0, left - tip.offsetWidth - 28);
     tip.style.left = left + 'px'; tip.style.top = (ev.clientY - rect.top + 14) + 'px';
   });
   $('map').addEventListener('mouseleave', () => { tip.style.display = 'none'; });

@@ -23,7 +23,7 @@ S. Filhol, J. Fiddes and contributors
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L64"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L66"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `key_help`
 
@@ -36,7 +36,7 @@ Help of each key: its comment in config_reference.yml, else the comment lines ab
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L110"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L112"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `group_of`
 
@@ -49,7 +49,7 @@ Title of the group of a key, whether it is one of the essential keys, and its ra
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L122"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L124"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `condition`
 
@@ -62,7 +62,7 @@ condition(key)
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L132"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L134"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `applies`
 
@@ -75,7 +75,7 @@ Whether a key applies, given the values of the others (dotted keys, defaults for
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L160"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L162"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `keys`
 
@@ -94,7 +94,7 @@ Every key of the schema, in the order of the tools: essential keys, then the adv
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L193"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L195"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `variables_data`
 
@@ -107,7 +107,7 @@ The dependency table of variables.py and the variables each export reads, as JSO
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L211"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L213"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `ui_data`
 
@@ -120,7 +120,7 @@ The data of the config builder: keys, groups, variables, exports, source of the 
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L221"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/config_ui.py#L223"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `config_yaml`
 

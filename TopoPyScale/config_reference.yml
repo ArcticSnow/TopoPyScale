@@ -79,6 +79,9 @@ sampling:
     clustering_mask: inputs/dem/catchment_mask.tif      # (optional) .tif mask (0/1) on the DEM grid, relative to the project directory, or the name of a categorical layer of dem.layers
     clustering_groups: inputs/dem/groups.tif            # (optional) .tif of cluster groups (integers, e.g. land cover) on the DEM grid, or the name of a categorical layer of dem.layers
     clustering_group_weights: inputs/dem/gr_wgths.csv   # (optional) .csv with columns group,weight: fraction of the clusters per group. Default: proportional to group area
+    mapping: crisp                      # (optional) how the clusters map onto the DEM: crisp (each cell takes its cluster) or fuzzy (weighted mean of its nearest clusters, smooth across cluster boundaries). Default crisp
+    fuzzy_exponent: 1.4                 # (optional) fuzzy only: exponent M > 1 of the weights d^(-2/(M-1)); larger is smoother. Default 1.4
+    fuzzy_neighbours: 8                 # (optional) fuzzy only: nearest clusters kept per cell. Default 8
 
 #.....................................................................................................
 toposcale:

@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 ATTR = 'topopyscale_provenance'
-STEP_VERSIONS = {'dem_param': 1, 'sampling': 1, 'horizons': 1, 'downscaling': 1, 'export': 1}
+STEP_VERSIONS = {'dem_param': 1, 'sampling': 1, 'horizons': 1, 'downscaling': 1, 'export': 1, 'memberships': 1}
 _FILE_CACHE = {}
 
 

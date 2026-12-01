@@ -14,5 +14,7 @@ ln -s <TopoPyScale_examples>/ex1_norway_finse/inputs inputs
 - `make_pixels.py`: 4000 random pixels of the DEM, downscaled one by one as the reference of `analyse_clusters.py`
   (TopoSUB clusters against their pixels).
 - `analyse_station.py`: Finsevatne (SN25830) against the observations of MET Norway in `inputs/obs/`.
+- `analyse_mapping.py`: the same pixels against the clusters mapped crisp and fuzzy with `mp.to_grid()`, for
+  [Crisp or fuzzy mapping](../docs/07_features.md#crisp-or-fuzzy-mapping) (period means and totals, hourly shortwave).
 
 Times and memory depend on the machine (the page: 2 CPUs, 7 GB).

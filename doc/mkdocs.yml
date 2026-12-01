@@ -12,6 +12,7 @@ nav:
     - Datasets: 04_datasetSources.md
     - Outputs: 05_outputs.md
     - Examples: 06_examples.md
+    - Gallery: 15_gallery.md
     - Features: 07_features.md
     - Science:
         - How it works: 11_how_it_works.md

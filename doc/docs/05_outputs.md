@@ -129,7 +129,7 @@ Geotop is a hydrological model
 `mp.run()` ends by writing `report.html` in the outputs folder: one file holding its data and code, which opens in any browser without a server or a network, so it can be copied from a cluster and opened on a laptop. It shows the outputs that exist, from any step on (`topopyscale run --until sampling` then shows the clusters before the downscaling):
 
 - the project: period, points, ERA5 time step, variables, the TopoPyScale that made the outputs;
-- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, an [extra layer](07_features.md#extra-layers) (the three most extensive classes of a categorical one), or a downscaled variable. With clusters, each DEM cell takes the colour of its cluster. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM. A downscaled variable is shown three ways:
+- a map of the DEM, shaded by the relief, coloured by elevation, slope, sky view factor, an [extra layer](07_features.md#extra-layers) (the three most extensive classes of a categorical one), or a downscaled variable. With clusters, each DEM cell takes the colour of its cluster, or with `sampling.toposub.mapping: fuzzy` the weighted mean of its four nearest clusters. Temperatures are blue below 0 °C and red above. Crosses mark the ERA5 grid nodes over and around the DEM. A downscaled variable is shown three ways:
     - **Period**: its mean over the period (the total for precipitation, the snowfall share with `precip_phase`);
     - **By date**: its daily mean (daily total for precipitation) on the date of a slider, with a play button. The colour scale is the same for every date, so that dates compare;
     - **Hour of day**: its mean at an hour of the day (UTC), month by month: the diurnal cycle, e.g. the shortwave of the slopes facing east in the morning and west in the afternoon;
@@ -148,6 +148,7 @@ Its size is bounded by `max_values` (3 million values by default, about 8 MB). T
 - `df_centroids.pckl`: a pandas dataframe (saved as pickle) containing information relevant at the point scale.In case of `toposub`, this table is the list of the clusters' centroids.
 - `ds_solar.nc`: solar geometry and top-of-atmosphere irradiance of the points, only written by `mp.compute_solar_geometry()` with `toposcale.save_solar_geometry: true` (the downscaling computes it block by block)
 - `report.html`: the report of the project, see [The report](#the-report).
+- `memberships.nc`: with `sampling.toposub.mapping: fuzzy`, the nearest clusters of each DEM cell and their weights (`member_ind`, `member_weight`), see [Crisp or fuzzy mapping](07_features.md#crisp-or-fuzzy-mapping).
 - `reproduce.yml`: the complete configuration of the project and the software that made the outputs (TopoPyScale version and git commit, Python, packages), updated by each step; `topopyscale run outputs/reproduce.yml` makes the same outputs again. See [Reproducing a run](02_quickstart.md#reproducing-a-run).
 - `da_horizon.nc`: horizon angles of the points [rad], dimensions (`azimuth`, `point_name`), with the point coordinates `x`, `y`. Azimuth in degrees: 0 = south, 90 = east, ±180 = north. See [Horizons](07_features.md#horizons).
 

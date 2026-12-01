@@ -2,6 +2,8 @@
 
 The repository [TopoPyScale_examples](https://github.com/ArcticSnow/TopoPyScale_examples) holds four downscaling projects: 1) Finse, Norway, 2) Retezat, Romania, 3) Davos, Switzerland, and 4) a template for SLURM clusters. Jupyter Notebooks are available for Example 1: [![Binder](https://mybinder.org/badge_logo.svg)](https://mybinder.org/v2/gh/ArcticSnow/TopoPyScale_examples/HEAD). The other examples need your own Python environment.
 
+Short tutorials answering one question each (how many clusters, which wind option, how good is the forcing at a station) are planned in the [Gallery](15_gallery.md).
+
 Each example has a short `config.yml` (every key not given takes its default, see [Project Configuration](03_configurationFile.md)) and a Python script that runs it and plots some results. They follow TopoPyScale 1.2; for earlier versions, see the README of the repository.
 
 | Example | ERA5 | Runs offline |

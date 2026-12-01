@@ -106,6 +106,43 @@ Function to inverse feature scaling of a pandas dataframe
 
 <a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L93"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
+## <kbd>function</kbd> `fuzzy_memberships`
+
+```python
+fuzzy_memberships(
+    ds_param,
+    df_centroids,
+    features,
+    exponent=1.4,
+    neighbours=8,
+    block=500000
+)
+```
+
+Fuzzy membership of the DEM cells to the clusters (Fiddes and Gruber, 2012, Sect. 2.2): each clustered cell takes its `neighbours` nearest cluster centroids, in the scaled feature space of the clustering, with weights proportional to d^(-2/(M-1)), d the distance and M the fuzzy exponent, summing to 1. With clustering groups, only the clusters of the cell's group are its neighbours. The scaling is that of the clustering: standardized over the cells of the group, times the feature weights. 
+
+
+
+**Args:**
+ 
+ - <b>`ds_param`</b> (dataset):  DEM parameters with the cluster map point_ind (and cluster_group if groups were used) 
+ - <b>`df_centroids`</b> (dataframe):  the clusters, with point_ind and the features 
+ - <b>`features`</b> (dict):  clustering features and their weights (sampling.toposub.clustering_features) 
+ - <b>`exponent`</b> (float):  fuzzy exponent M > 1. Larger: smoother (1.4 in Fiddes and Gruber, 2012) 
+ - <b>`neighbours`</b> (int):  clusters kept per cell 
+ - <b>`block`</b> (int):  cells processed at a time 
+
+
+
+**Returns:**
+ 
+ - <b>`(array, array)`</b>:  point_ind of the neighbours of each cell (y, x, neighbours), -1 where none, and their weights (0 where none) 
+
+
+---
+
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L155"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+
 ## <kbd>function</kbd> `kmeans_clustering`
 
 ```python
@@ -143,7 +180,7 @@ Function to perform K-mean clustering
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L126"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L188"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `minibatch_kmeans_clustering`
 
@@ -183,7 +220,7 @@ Function to perform mini-batch K-mean clustering
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L219"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L281"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `search_number_of_clusters`
 
@@ -224,7 +261,7 @@ Function to help identify an optimum number of clusters using the elbow method
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L301"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L363"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `plot_center_clusters`
 
@@ -234,7 +271,7 @@ plot_center_clusters(
     ds_param,
     df_centers,
     var='elevation',
-    cmap=<matplotlib.colors.ListedColormap object at 0x7fd7b7dc1180>,
+    cmap=<matplotlib.colors.ListedColormap object at 0x7f23054476a0>,
     figsize=(14, 10)
 )
 ```
@@ -254,7 +291,7 @@ Function to plot the location of the cluster centroids over the DEM
 
 ---
 
-<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L330"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
+<a href="https://github.com/ArcticSnow/TopoPyScale/TopoPyScale/topo_sub.py#L392"><img align="right" style="float:right;" src="https://img.shields.io/badge/-source-cccccc?style=flat-square"></a>
 
 ## <kbd>function</kbd> `write_landform`
 
@@ -278,8 +315,3 @@ Function to write a landform file which maps cluster ids to dem pixels
  - <b>`ds_param`</b> (dataset):  topo_param parameters ['elev', 'slope', 'aspect_cos', 'aspect_sin', 'svf'] 
 
 
-
-
----
-
-_This file was automatically generated via [lazydocs](https://github.com/ml-tooling/lazydocs)._
