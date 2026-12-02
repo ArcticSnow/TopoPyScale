@@ -1437,7 +1437,7 @@ class Topoclass(object):
 
         df = pd.DataFrame()
         df['dates'] = pd.date_range(self.config.project.start,
-                                    self.config.project.end, freq='M')
+                                    self.config.project.end, freq='ME')
         df['month'] = df.dates.dt.month
         df['year'] = df.dates.dt.year
 
