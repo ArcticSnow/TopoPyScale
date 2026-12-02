@@ -1,4 +1,4 @@
-# Gallery
+# Gallery (*in construction*)
 
 The gallery will hold short tutorials, each answering one question a user of TopoPyScale may have, on a real site, from the configuration to the figure. Where the [Examples](06_examples.md) show how to run a project, the gallery shows what to do with it and how to choose its options.
 
