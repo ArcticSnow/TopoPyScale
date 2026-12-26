@@ -30,7 +30,7 @@ def correct_trend(df,
 
     # Compute metrics
     n = df.shape[0]
-    RMSE = np.round(np.sqrt((df[reference_col] - df[target_col]).sum()**2/n),1)
+    RMSE = np.round(np.sqrt(((df[reference_col] - df[target_col])**2).sum()/n),1)
     bias = np.round((df[reference_col] - df[target_col]).sum()/n,2)
 
     tbox = 'N = {}\ny = {} + {}x\nr = {}; p-value = {}\nRMSE = {}\nbias = {}'.format(n,
