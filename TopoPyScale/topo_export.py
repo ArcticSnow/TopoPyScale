@@ -1480,10 +1480,10 @@ def _write_crocus(fname, ds_pt, row, extra_pt, tstep, scale_precip, snow_partiti
     fo.massif_number.attrs = {'units': '', 'standard_name': 'massif_number',
                               'long_name': 'SAFRAN massif number in SOPRANO world', '_FillValue': -9999999.0}
     fo.time.attrs = {'standard_name': 'time', 'long_name': 'time', '_FillValue': -9999999.0}
-    fo['FRC_TIME_STP'] = np.float64(3600)
+    fo['FRC_TIME_STP'] = np.float64(tstep)
     fo.FRC_TIME_STP.attrs = {'units': 's', 'standard_name': 'FRC_TIME_STP', 'long_name': 'Forcing_Time_Step',
                              '_FillValue': -9999999.0}
-    fo['FORCE_TIME_STEP'] = np.float64(3600)
+    fo['FORCE_TIME_STEP'] = np.float64(tstep)
     fo.FORCE_TIME_STEP.attrs = {'units': 's', 'standard_name': 'FORCE_TIME_STEP', 'long_name': 'Forcing_Time_Step',
                                 '_FillValue': -9999999.0}
 
@@ -1666,7 +1666,7 @@ def to_surfex(ds,
         fo.massif_number.attrs = {'units': '', 'standard_name': 'massif_number',
                                   'long_name': 'SAFRAN massif number in SOPRANO world', '_FillValue': -9999999.0}
         fo.time.attrs = {'standard_name': 'time', 'long_name': 'time', '_FillValue': -9999999.0}
-        fo['FRC_TIME_STP'] = ((), np.float64(3600))
+        fo['FRC_TIME_STP'] = ((), np.float64(_tstep_seconds(ds)))
         fo.FRC_TIME_STP.attrs = {'units': 's', 'standard_name': 'FRC_TIME_STP', 'long_name': 'Forcing_Time_Step',
                                  '_FillValue': -9999999.0}
         #fo['FORCE_TIME_STEP'] = (('Number_of_points'), np.zeros(fo.ZS.shape) + np.float64(3600))
@@ -1771,7 +1771,7 @@ def to_snowpack(ds, fname_format='smet_pt_*.tx', n_jobs=1):
 GEOTOP_HEADER = 'Date, AirT, RelHum, WindS, WindDr, Swglob, Lwin, Iprec'
 
 
-def _write_geotop(fname, ds_pt, info, extra_pt):
+def _write_geotop(fname, ds_pt, info, extra_pt, tstep):
     df = pd.DataFrame()
     dt = pd.to_datetime(ds_pt.time.values)
     df['Date'] = dt.strftime("%d/%m/%Y %H:%M")
@@ -1781,7 +1781,7 @@ def _write_geotop(fname, ds_pt, info, extra_pt):
     df['WIndDr'] = ds_pt.wd.values * 180 / np.pi
     df['Swglob'] = ds_pt.SW.values
     df['Lwin'] = ds_pt.LW.values
-    df['Iprec'] = ds_pt.tp.values
+    df['Iprec'] = ds_pt.tp.values * 3600 / tstep  # mm per time step to mm/h
     with open(fname, 'w') as f:
         f.write(GEOTOP_HEADER + '\n')
         df.to_csv(f, index=False, header=False, sep=',', quoting=csv.QUOTE_NONE)
@@ -1831,8 +1831,8 @@ def to_geotop(ds, fname_format='geotop_pt_*.txt', n_jobs=1):
 
     n_digits = len(str(len(ds.point_name))) + 1
     fnames = point_file_names(fname_format, ds.sizes['point_name'], n_digits)
-    return export_points(ds, ['t', 'p', 'q', 'ws', 'wd', 'SW', 'LW', 'tp'], _write_geotop, fnames, n_jobs=n_jobs,
-                         label='GEOtop files')
+    return export_points(ds, ['t', 'p', 'q', 'ws', 'wd', 'SW', 'LW', 'tp'], _write_geotop, fnames,
+                         options={'tstep': _tstep_seconds(ds)}, n_jobs=n_jobs, label='GEOtop files')
 
 
 # ---------------------------------------------------------------------------------------------------------------
