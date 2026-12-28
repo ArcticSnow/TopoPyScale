@@ -420,6 +420,34 @@ def test_fsm_export_conserves_precipitation_3h(summer, tmp_path):
     np.testing.assert_allclose((sf + rf).sum() * 3 * 3600, float(ds.tp.sum()), rtol=1e-3)
 
 
+def test_geotop_export_conserves_precipitation_3h(summer, tmp_path):
+    from TopoPyScale import topo_export as te
+    ds = _three_hourly(summer, tmp_path)
+    files = quiet(te.to_geotop, ds, fname_format=str(tmp_path / 'geotop_pt_*.txt'))
+    iprec = pd.read_csv(files[0], skipinitialspace=True)['Iprec'].values  # mm h-1
+    np.testing.assert_allclose(iprec.sum() * 3, float(ds.tp.sum()), rtol=1e-3)
+
+
+@pytest.mark.parametrize('export', ['crocus', 'surfex'])
+def test_surfex_forcing_covers_the_period_3h(summer, tmp_path, export):
+    """SURFEX takes the length of the run from FRC_TIME_STP: (number of records - 1) * FRC_TIME_STP."""
+    from TopoPyScale import topo_export as te
+    ds = _three_hourly(summer, tmp_path)
+    pts = syn.centroids_frame([syn.make_point(summer)]).assign(latitude=46., longitude=9.)
+    if export == 'crocus':
+        quiet(te.to_crocus, ds, pts, fname_format=str(tmp_path / 'CROCUS_pt_*.nc'))
+        fname = next(tmp_path.glob('CROCUS_pt_*.nc'))
+    else:
+        start, end = pd.Timestamp(ds.time.values[0]), pd.Timestamp(ds.time.values[-1])
+        quiet(te.to_surfex, ds, pts, fname_format=str(tmp_path / 'FORCING*.nc'), year_start=start, year_end=end)
+        fname = next(tmp_path.glob('FORCING*.nc'))
+    fo = xr.load_dataset(fname, decode_timedelta=False)
+    step = float(fo.FRC_TIME_STP)
+    np.testing.assert_allclose((fo.sizes['time'] - 1) * step,
+                               (fo.time.values[-1] - fo.time.values[0]) / np.timedelta64(1, 's'))
+    np.testing.assert_allclose(float((fo.Rainf + fo.Snowf).sum()) * step, float(ds.tp.sum()), rtol=1e-3)
+
+
 def test_snowpack_export_wind_direction_in_degrees(summer, tmp_path):
     from TopoPyScale import topo_export as te
     row = syn.make_point(summer)
